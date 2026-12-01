@@ -4,8 +4,8 @@ process PICARD_DEDUP {
 
     conda "${moduleDir}/environment.yml"
     container "${workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container
-        ? 'https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/4b/4b96a9220ddf2c63578a692de4d8915d0518ac2193796b05f062467c6fa06d4a/data'
-        : 'community.wave.seqera.io/library/picard:2.5.0--ae1bfd53d47863a8'}"
+        ? 'https://depot.galaxyproject.org/singularity/picard:3.5.0--hdfd78af_1'
+        : 'quay.io/biocontainers/picard:3.5.0--hdfd78af_1'}"
 
     input:
     tuple val(meta), path(bam)
@@ -18,6 +18,7 @@ process PICARD_DEDUP {
 
     script:
     prefix = task.ext.prefix ?: "${meta.id}"
+    def args = task.ext.args ?: ''
     def stringency = params.picard_validation_stringency ?: 'LENIENT'
     def remove_dups = params.picard_remove_duplicates != null ? params.picard_remove_duplicates : true
     def avail_mem = task.memory ? (task.memory.mega * 0.8).intValue() : 4096
@@ -25,12 +26,13 @@ process PICARD_DEDUP {
     mkdir -p tmp_picard
 
     picard -Xmx${avail_mem}M MarkDuplicates \\
-        INPUT="${bam}" \\
-        OUTPUT="${prefix}_dedup.bam" \\
-        VALIDATION_STRINGENCY=${stringency} \\
-        TMP_DIR=tmp_picard \\
-        METRICS_FILE="${prefix}_dup.txt" \\
-        REMOVE_DUPLICATES=${remove_dups}
+        --INPUT "${bam}" \\
+        --OUTPUT "${prefix}_dedup.bam" \\
+        --VALIDATION_STRINGENCY ${stringency} \\
+        --TMP_DIR tmp_picard \\
+        --METRICS_FILE "${prefix}_dup.txt" \\
+        --REMOVE_DUPLICATES ${remove_dups} \\
+        ${args}
 
     rm -rf tmp_picard
     """
