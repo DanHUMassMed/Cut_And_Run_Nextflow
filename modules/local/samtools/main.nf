@@ -17,7 +17,7 @@ process SAMTOOLS_MAPQ_FILTER {
     tuple val("${task.process}"), val('samtools'), eval("(samtools --version 2>&1 || true) | sed '1!d;s/^.*samtools //'"), emit: versions_samtools, topic: versions
 
     script:
-    def args = task.ext.args ?: "-q ${params.mapq_threshold ?: 10}"
+    def args = task.ext.args ?: ''
     prefix = task.ext.prefix ?: "${meta.id}"
     """
     samtools view \\

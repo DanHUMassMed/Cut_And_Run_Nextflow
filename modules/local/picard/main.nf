@@ -19,8 +19,6 @@ process PICARD_DEDUP {
     script:
     prefix = task.ext.prefix ?: "${meta.id}"
     def args = task.ext.args ?: ''
-    def stringency = params.picard_validation_stringency ?: 'LENIENT'
-    def remove_dups = params.picard_remove_duplicates != null ? params.picard_remove_duplicates : true
     def avail_mem = task.memory ? (task.memory.mega * 0.8).intValue() : 4096
     """
     mkdir -p tmp_picard
@@ -28,10 +26,8 @@ process PICARD_DEDUP {
     picard -Xmx${avail_mem}M MarkDuplicates \\
         --INPUT "${bam}" \\
         --OUTPUT "${prefix}_dedup.bam" \\
-        --VALIDATION_STRINGENCY ${stringency} \\
         --TMP_DIR tmp_picard \\
         --METRICS_FILE "${prefix}_dup.txt" \\
-        --REMOVE_DUPLICATES ${remove_dups} \\
         ${args}
 
     rm -rf tmp_picard

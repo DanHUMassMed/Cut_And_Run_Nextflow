@@ -19,7 +19,7 @@ process BOWTIE2_ALIGN {
 
 
     script:
-    def args = task.ext.args ?: "${params.bowtie2_args ?: '--very-sensitive -N 0 -X 500'}"
+    def args = task.ext.args ?: ''
     prefix = task.ext.prefix ?: "${meta.id}"
     """
     INDEX="${index_meta.id}"

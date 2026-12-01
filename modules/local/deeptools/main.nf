@@ -21,7 +21,7 @@ process DEEPTOOLS_BAM_BW {
     tuple val("${task.process}"), val('deeptools'), eval('(bamCoverage --version 2>&1 || true) | sed "s/bamCoverage //g"'), emit: versions_deeptools, topic: versions
 
     script:
-    def args = task.ext.args ?: "--normalizeUsing ${params.bamcoverage_norm} --binSize ${params.bamcoverage_bin_size}"
+    def args = task.ext.args ?: ''
     prefix = task.ext.prefix ?: "${meta.id}"
     """
     bamCoverage -b "${bam}" -p ${task.cpus} ${args} -o "${prefix}.bw"

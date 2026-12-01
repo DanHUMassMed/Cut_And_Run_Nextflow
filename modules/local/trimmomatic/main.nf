@@ -19,8 +19,8 @@ process TRIMMOMATIC {
 
     script:
     prefix = task.ext.prefix ?: "${meta.id}"
-    def illuminaclip = task.ext.args2 ?: "${params.trimmomatic_illuminaclip ?: '2:25:7:1:true'}"
-    def args = task.ext.args ?: "${params.trimmomatic_args ?: 'SLIDINGWINDOW:4:10 TRAILING:3 MINLEN:10'}"
+    def illuminaclip = task.ext.args2 ?: '2:25:7:1:true'
+    def args = task.ext.args ?: ''
     """
     R1="${reads[0]}"
     R2="${reads[1]}"
