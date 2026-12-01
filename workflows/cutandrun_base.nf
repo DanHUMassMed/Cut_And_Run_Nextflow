@@ -16,7 +16,6 @@ include { SAMTOOLS_BAM_STATS         } from '../modules/local/samtools/stats/mai
 include { HOMER_TAG_DIR              } from '../modules/local/homer/tag_dir/main'
 include { HOMER_UCSC_BW              } from '../modules/local/homer/ucsc_bw/main'
 include { MULTIQC as MULTIQC_ALL     } from '../modules/local/multiqc/main'
-include { RCLONE_STAGE_DROPBOX       } from '../modules/local/rclone/stage_dropbox/main'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -275,40 +274,6 @@ workflow CUTANDRUN_BASE {
             newLine: true
         )
 
-    //
-    // Step 10: Stage Published Results to Dropbox via rclone
-    //
-    def ch_dropbox_sync_log = channel.empty()
-
-    if (params.run_stage_results_dropbox) {
-        def ch_stage_barrier = channel.empty()
-            .mix(
-                ch_raw_multiqc,
-                ch_trimmed_multiqc,
-                ch_trimmomatic_log,
-                ch_bowtie2_log,
-                ch_dedup_metrics,
-                ch_bam_bai,
-                ch_rpkm_bw,
-                ch_bam_flagstat,
-                ch_bam_idxstats,
-                ch_bam_stats,
-                ch_tagdir,
-                ch_ucsc_bw,
-                ch_multiqc_all,
-                ch_collated_versions
-            )
-            .collect()
-            .ifEmpty(['ready'])
-
-        RCLONE_STAGE_DROPBOX(
-            ch_stage_barrier,
-            params.outdir,
-            params.rclone_remote
-        )
-        ch_dropbox_sync_log = RCLONE_STAGE_DROPBOX.out.log
-    }
-
     emit:
     raw_fastqc_html     = ch_raw_fastqc_html
     raw_multiqc         = ch_raw_multiqc
@@ -330,6 +295,5 @@ workflow CUTANDRUN_BASE {
     bedgraph            = ch_bedgraph
     ucsc_bw             = ch_ucsc_bw
     multiqc_all         = ch_multiqc_all
-    dropbox_sync_log    = ch_dropbox_sync_log
     versions            = ch_collated_versions
 }

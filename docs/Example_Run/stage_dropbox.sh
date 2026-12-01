@@ -1,27 +1,42 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Stage Downstream CUT&RUN Results to Dropbox via rclone
+# Stage Downstream CUT&RUN Results to Dropbox via rclone (Post-Run)
 # ==============================================================================
-# Reads `experiment` and `rclone_remote` directly from config/experiment.config
-# and copies only the outputs needed for QC review and downstream analysis:
-#   - 02_multiqc/      (multiqc_original_report.html & multiqc_trimmed_report.html)
-#   - 04_dedup/        (*_dup.txt Picard duplication metrics)
-#   - 06_index_bam/    (*.bam & *.bam.bai — sorted, deduplicated, MAPQ-filtered BAMs)
-#   - 07_homer/        (tag_dir/<sample>/ & UCSC/*.ucsc.bedGraph.gz)
-#   - 08_bigwig/       (deepTools/*.bw & UCSC/*.bw)
-#   - pipeline_info/   (Nextflow execution reports, timeline, DAG, software versions)
+# Run this script AFTER Nextflow exits so all asynchronous publishDir copies
+# and pipeline_info/ execution reports are completely written to disk.
+#
+# Reads `experiment`, `outdir` (optional), and `rclone_remote` from
+# config/experiment.config and copies QC logs, reports, and downstream outputs:
+#   - 01_trim/                (*_trimmomatic.log)
+#   - 02_multiqc/             (multiqc_*.html summary reports)
+#   - 03_align/               (*_bowtie2.log)
+#   - 04_dedup/               (*_dup.txt Picard duplication metrics)
+#   - 06_bam_stats/           (*.flagstat, *.idxstats, *.stats)
+#   - 07_homer/               (tag_dir/<sample>/ & ucsc_bw/*.bw, *.ucsc.bedGraph.gz)
+#   - 08_deeptools/bam_index/ (*.bam & *.bam.bai — sorted, deduped, MAPQ-filtered)
+#   - 08_deeptools/bw/        (*.bw deepTools normalized BigWig tracks)
+#   - pipeline_info/          (Nextflow report, timeline, trace, DAG, versions)
 #
 # Skipped (large intermediate or redundant files):
-#   - 01_trim/         (trimmed FASTQs)
-#   - 02_fastqc/       (individual FastQC reports; superseded by MultiQC HTMLs)
-#   - 03_align/        (raw Bowtie2 SAM files)
-#   - 05_mapq_filter/  (uncompressed SAM files; identical reads are in 06_index_bam/*.bam)
+#   - 01_trim/*.fq.gz         (trimmed FASTQs)
+#   - 02_fastqc/              (individual FastQC files; superseded by MultiQC)
+#   - 03_align/*.sam          (uncompressed Bowtie2 SAM files)
+#   - 04_dedup/*.bam          (pre-MAPQ-filter BAMs)
+#   - 05_mapq_filter/         (uncompressed MAPQ-filtered SAMs)
+#
+# Usage:
+#   ./stage_dropbox.sh [extra rclone flags, e.g. --dry-run]
 # ==============================================================================
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${SCRIPT_DIR}"
+
+if ! command -v rclone >/dev/null 2>&1; then
+    echo "Error: rclone not found in PATH." >&2
+    exit 1
+fi
 
 CONFIG_FILE="config/experiment.config"
 if [[ ! -f "${CONFIG_FILE}" ]]; then
@@ -30,6 +45,7 @@ if [[ ! -f "${CONFIG_FILE}" ]]; then
 fi
 
 EXPERIMENT="$(sed -nE "s/^[[:space:]]*experiment[[:space:]]*=[[:space:]]*[\"']([^\"']+)[\"'].*/\1/p" "${CONFIG_FILE}" | head -n 1)"
+RAW_OUTDIR="$(sed -nE "s/^[[:space:]]*outdir[[:space:]]*=[[:space:]]*[\"']([^\"']+)[\"'].*/\1/p" "${CONFIG_FILE}" | head -n 1)"
 RAW_REMOTE="$(sed -nE "s/^[[:space:]]*rclone_remote[[:space:]]*=[[:space:]]*[\"']([^\"']+)[\"'].*/\1/p" "${CONFIG_FILE}" | head -n 1)"
 
 if [[ -z "${EXPERIMENT}" ]]; then
@@ -37,21 +53,42 @@ if [[ -z "${EXPERIMENT}" ]]; then
     exit 1
 fi
 
-# Resolve ${params.experiment} placeholder if present in rclone_remote, or fall back to default
+# Resolve ${launchDir} and ${params.experiment} placeholders if present
+if [[ -n "${RAW_OUTDIR}" ]]; then
+    RESULTS_DIR="${RAW_OUTDIR//\$\{launchDir\}/${SCRIPT_DIR}}"
+    RESULTS_DIR="${RESULTS_DIR//\$\{params.experiment\}/${EXPERIMENT}}"
+else
+    RESULTS_DIR="${SCRIPT_DIR}/results/${EXPERIMENT}"
+fi
+
 if [[ -n "${RAW_REMOTE}" ]]; then
     REMOTE_DIR="${RAW_REMOTE//\$\{params.experiment\}/${EXPERIMENT}}"
 else
     REMOTE_DIR="remote:Walker_lab_shared/Bioinformatics_parent/${EXPERIMENT}"
 fi
 
-RESULTS_DIR="./results/${EXPERIMENT}"
-
 if [[ ! -d "${RESULTS_DIR}" ]]; then
     echo "Error: Results directory not found at ${RESULTS_DIR}" >&2
     exit 1
 fi
 
-RCLONE_FLAGS=(-P -vv "$@")
+RCLONE_FLAGS=(-P --transfers 4 --checkers 8 "$@")
+
+sync_dir() {
+    local subdir="$1"
+    local label="$2"
+    shift 2
+    local filter_args=("$@")
+
+    if [[ -d "${RESULTS_DIR}/${subdir}" ]]; then
+        echo "-> Copying ${subdir} (${label})..."
+        rclone copy "${RCLONE_FLAGS[@]}" \
+            "${RESULTS_DIR}/${subdir}" "${REMOTE_DIR}/${subdir}/" \
+            "${filter_args[@]}"
+    else
+        echo "-> Skipping ${subdir} (directory not found)"
+    fi
+}
 
 echo "========================================================================"
 echo " Staging CUT&RUN Results to Dropbox"
@@ -61,52 +98,34 @@ echo " Local Path  : ${RESULTS_DIR}"
 echo " Remote Path : ${REMOTE_DIR}"
 echo "========================================================================"
 
-# 1. MultiQC summary reports (raw and trimmed HTML reports only)
-if [[ -d "${RESULTS_DIR}/02_multiqc" ]]; then
-    echo "-> Copying 02_multiqc HTML reports..."
-    rclone copy "${RCLONE_FLAGS[@]}" \
-        "${RESULTS_DIR}/02_multiqc" "${REMOTE_DIR}/02_multiqc/" \
-        --include "multiqc_original_report.html" \
-        --include "multiqc_trimmed_report.html"
-fi
+# 1. Trimmomatic & Bowtie2 QC logs (skip large FASTQ/SAM files)
+sync_dir "01_trim"  "Trimmomatic logs" --include "*_trimmomatic.log"
+sync_dir "03_align" "Bowtie2 logs"     --include "*_bowtie2.log"
 
-# 2. Picard duplication metrics (*_dup.txt for library complexity / FRiP QC)
-if [[ -d "${RESULTS_DIR}/04_dedup" ]]; then
-    echo "-> Copying 04_dedup Picard metrics (*_dup.txt)..."
-    rclone copy "${RCLONE_FLAGS[@]}" \
-        "${RESULTS_DIR}/04_dedup" "${REMOTE_DIR}/04_dedup/" \
-        --include "*_dup.txt"
-fi
+# 2. MultiQC summary HTML reports (raw, trimmed, and unified multiqc_all)
+sync_dir "02_multiqc" "MultiQC HTML reports" --include "*.html"
 
-# 3. Coordinate-sorted, deduplicated, MAPQ-filtered BAMs & BAI indices
-if [[ -d "${RESULTS_DIR}/06_index_bam" ]]; then
-    echo "-> Copying 06_index_bam (*.bam and *.bam.bai)..."
-    rclone copy "${RCLONE_FLAGS[@]}" \
-        "${RESULTS_DIR}/06_index_bam" "${REMOTE_DIR}/06_index_bam/" \
-        --include "*.bam" \
-        --include "*.bam.bai"
-fi
+# 3. Picard duplication metrics (*_dup.txt for library complexity / QC)
+sync_dir "04_dedup" "Picard duplication metrics" --include "*_dup.txt"
 
-# 4. HOMER tag directories (tag_dir/<sample>/) & UCSC bedGraph tracks
-if [[ -d "${RESULTS_DIR}/07_homer" ]]; then
-    echo "-> Copying 07_homer (tag_dir/ and *.ucsc.bedGraph.gz)..."
-    rclone copy "${RCLONE_FLAGS[@]}" \
-        "${RESULTS_DIR}/07_homer" "${REMOTE_DIR}/07_homer/"
-fi
+# 4. Samtools BAM alignment, chromosome, & insert-size stats
+sync_dir "06_bam_stats" "samtools flagstat/idxstats/stats" \
+    --include "*.flagstat" \
+    --include "*.idxstats" \
+    --include "*.stats"
 
-# 5. BigWig signal tracks (deepTools RPKM and UCSC bedGraphToBigWig)
-if [[ -d "${RESULTS_DIR}/08_bigwig" ]]; then
-    echo "-> Copying 08_bigwig (deepTools/ and UCSC/)..."
-    rclone copy "${RCLONE_FLAGS[@]}" \
-        "${RESULTS_DIR}/08_bigwig" "${REMOTE_DIR}/08_bigwig/"
-fi
+# 5. HOMER tag directories & UCSC bedGraph/BigWig tracks
+sync_dir "07_homer" "HOMER tag_dir/ and ucsc_bw/"
 
-# 6. Pipeline execution telemetry & software versions
-if [[ -d "${RESULTS_DIR}/pipeline_info" ]]; then
-    echo "-> Copying pipeline_info..."
-    rclone copy "${RCLONE_FLAGS[@]}" \
-        "${RESULTS_DIR}/pipeline_info" "${REMOTE_DIR}/pipeline_info/"
-fi
+# 6. Coordinate-sorted, deduplicated, MAPQ-filtered BAMs, BAIs, & deepTools BigWigs
+sync_dir "08_deeptools/bam_index" "indexed BAMs" \
+    --include "*.bam" \
+    --include "*.bam.bai"
+sync_dir "08_deeptools/bw" "deepTools BigWigs" \
+    --include "*.bw"
+
+# 7. Pipeline execution telemetry & software versions
+sync_dir "pipeline_info" "Nextflow reports & software versions"
 
 echo "========================================================================"
 echo " Dropbox staging complete: ${REMOTE_DIR}"

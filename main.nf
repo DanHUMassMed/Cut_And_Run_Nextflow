@@ -38,8 +38,7 @@ workflow {
         params.run_bam_stats,
         params.run_homer_tag_dir,
         params.run_homer_ucsc_bw,
-        params.run_multiqc_all,
-        params.run_stage_results_dropbox
+        params.run_multiqc_all
     ].any()
 
     if (!any_step_enabled) {
@@ -48,10 +47,6 @@ workflow {
 
     if (params.run_homer_ucsc_bw && !params.run_homer_tag_dir) {
         error("params.run_homer_ucsc_bw = true requires params.run_homer_tag_dir = true (no existing tag directory fallback is configured).")
-    }
-
-    if (params.run_stage_results_dropbox && !params.rclone_remote) {
-        error("params.rclone_remote must be set when params.run_stage_results_dropbox = true.")
     }
 
     def input_fastq_glob         = params.input_fastq ?: "${params.fastq_dir}/*_R{1,2}_*.f*q.gz"
@@ -68,7 +63,6 @@ workflow {
      samplesheet                : ${params.samplesheet}
      bowtie2_index              : ${params.bowtie2_index}
      chrom_sizes                : ${params.chrom_sizes}
-     rclone_remote              : ${params.rclone_remote}
      ----------------------------------------------------------------------
      Active Step Toggles:
        fastqc_raw               : ${params.run_raw_fastqc}
@@ -82,7 +76,6 @@ workflow {
        homer_tagdir             : ${params.run_homer_tag_dir}
        homer_ucsc_bw            : ${params.run_homer_ucsc_bw}
        multiqc_all              : ${params.run_multiqc_all}
-       stage_results_dropbox    : ${params.run_stage_results_dropbox}
     ========================================================================
     """.stripIndent()
 
