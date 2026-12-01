@@ -20,12 +20,11 @@ process SAMTOOLS_MAPQ_FILTER {
     def args = task.ext.args ?: ''
     prefix = task.ext.prefix ?: "${meta.id}"
     """
-    samtools view \\
-        -@ ${task.cpus} \\
-        -b \\
-        ${args} \\
-        -o "${prefix}_mapqfilter.bam" \\
-        "${bam}"
+    samtools view -@ ${task.cpus} -u ${args} "${bam}" \\
+        | samtools sort -n -@ ${task.cpus} -u - \\
+        | samtools fixmate -@ ${task.cpus} -u - - \\
+        | samtools view -@ ${task.cpus} -u -f 2 - \\
+        | samtools sort -@ ${task.cpus} -o "${prefix}_mapqfilter.bam" -
 
     samtools index -@ ${task.cpus} "${prefix}_mapqfilter.bam"
     """
