@@ -145,7 +145,7 @@ Your experiment directory will look like:
 Pipeline_Run/
 ├── config/
 │   ├── experiment.config   # Experiment paths, step toggles, and tool parameters
-│   └── samplesheet.csv     # Optional sample metadata mapping
+│   └── samplesheet.csv     # Required sample metadata mapping
 ├── data/
 │   └── fastq/              # Place or symlink raw *_R1_*.fastq.gz and *_R2_*.fastq.gz here
 └── run.sh                  # Wrapper script invoking Nextflow
@@ -187,7 +187,7 @@ nextflow -c config/experiment.config run /path/to/Cut_And_Run_Nextflow -resume
 | `params.experiment` | `null` *(required)* | Unique experiment identifier (e.g., `"cut_run103026"`) |
 | `params.fastq_dir` | `null` *(required)* | Directory containing raw paired-end FASTQ files |
 | `params.outdir` | `null` *(required)* | Output directory for published results (e.g., `"${launchDir}/results/${params.experiment}"`) |
-| `params.samplesheet` | `"${launchDir}/config/samplesheet.csv"` | Optional CSV mapping `sample_id` to sample metadata |
+| `params.samplesheet` | `"${launchDir}/config/samplesheet.csv"` *(required)* | Required CSV mapping `sample_id` to sample metadata |
 | `params.email` | `null` | Notification email passed to `-N` by `run.sh` |
 | `params.rclone_remote` | `null` | Optional `rclone` remote path for Dropbox staging/sync scripts |
 
@@ -236,7 +236,7 @@ Each pipeline stage can be toggled via boolean parameters. When a step is disabl
 
 ### Samplesheet Format
 
-If `config/samplesheet.csv` is present, sample metadata is attached to each channel item (`meta`). If omitted or if a sample is not listed, `sample_id` is inferred automatically from the FASTQ filename prefix.
+`config/samplesheet.csv` is **required** and validated at pipeline startup. Every input sample must have a unique `sample_id` row in the samplesheet (matching the FASTQ filename prefix); missing/empty samplesheets, duplicate `sample_id` entries, or unlisted samples will terminate the run with a validation error.
 
 ```csv
 sample_id,sample_name,condition,target,replicate,control_id

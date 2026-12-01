@@ -8,8 +8,6 @@
 include { CUTANDRUN_BASE } from './workflows/cutandrun_base'
 include {
     loadSamplesheetMap;
-    extractSampleId;
-    buildMeta;
     resolveBowtie2Index;
     resolveChromSizes;
     resolvePairedFastq;
@@ -25,8 +23,8 @@ include {
 
 workflow {
 
-    if (!params.experiment || !params.fastq_dir || !params.outdir) {
-        error("params.experiment, params.fastq_dir, and params.outdir must be set in config/experiment.config.")
+    if (!params.experiment || !params.fastq_dir || !params.outdir || !params.samplesheet) {
+        error("params.experiment, params.fastq_dir, params.outdir, and params.samplesheet must be set in config/experiment.config.")
     }
 
     if (params.run_stage_results_dropbox && !params.rclone_remote) {
@@ -69,7 +67,7 @@ workflow {
     def input_bedgraph  = "${params.outdir}/07_homer/ucsc_bw/*.ucsc.bedGraph.gz"
 
     //
-    // Load optional sample metadata from samplesheet.csv if present
+    // Load and validate required sample metadata from samplesheet.csv
     //
     def samplesheet_map = loadSamplesheetMap(params.samplesheet)
 

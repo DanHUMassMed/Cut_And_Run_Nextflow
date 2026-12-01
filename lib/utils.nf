@@ -6,26 +6,43 @@
 
 
 def loadSamplesheetMap(samplesheet_path) {
-    def meta_map = [:]
     if (!samplesheet_path) {
-        return meta_map
+        error "params.samplesheet must be set in config/experiment.config."
     }
     def sheet_file = file(samplesheet_path)
     if (!sheet_file.exists()) {
-        return meta_map
+        error "Samplesheet file not found: ${samplesheet_path}"
     }
+
+    def meta_map = [:]
     sheet_file.splitCsv(header: true, strip: true).each { row ->
-        if (row.sample_id) {
-            meta_map[row.sample_id] = [
-                id         : row.sample_id,
-                single_end : false,
-                sample_name: row.sample_name ?: row.sample_id,
-                condition  : row.condition ?: (row.sample_name ?: 'default'),
-                target     : row.target ?: 'default',
-                replicate  : row.replicate ? row.replicate.toInteger() : 1,
-                control_id : row.control_id ?: null
-            ]
+        if (!row.sample_id) {
+            return
         }
+        if (meta_map.containsKey(row.sample_id)) {
+            error "Duplicate sample_id '${row.sample_id}' found in samplesheet: ${samplesheet_path}"
+        }
+        def replicate_num = 1
+        if (row.replicate) {
+            try {
+                replicate_num = row.replicate.toInteger()
+            } catch (NumberFormatException _ignored) {
+                error "Invalid non-integer replicate '${row.replicate}' for sample_id '${row.sample_id}' in samplesheet: ${samplesheet_path}"
+            }
+        }
+        meta_map[row.sample_id] = [
+            id         : row.sample_id,
+            single_end : false,
+            sample_name: row.sample_name ?: row.sample_id,
+            condition  : row.condition ?: (row.sample_name ?: 'default'),
+            target     : row.target ?: 'default',
+            replicate  : replicate_num,
+            control_id : row.control_id ?: null
+        ]
+    }
+
+    if (meta_map.isEmpty()) {
+        error "Samplesheet '${samplesheet_path}' contains no valid rows with a 'sample_id' column."
     }
     return meta_map
 }
