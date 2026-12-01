@@ -4,8 +4,8 @@ process HOMER_UCSC_BW {
 
     conda "${moduleDir}/environment.yml"
     container "${workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container
-        ? 'https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/a0/a0dbdca6215b94a40619b41df291e56e9dbabc0db0219fe2faec4f207e588863/data'
-        : 'community.wave.seqera.io/library/homer_ucsc-bedgraphtobigwig_gzip_gocryptfs:1eb99b08887c59ea'}"
+        ? 'oras://community.wave.seqera.io/library/homer_ucsc-bedgraphtobigwig_gzip:9a9211d48e97c9a5'
+        : 'community.wave.seqera.io/library/homer_ucsc-bedgraphtobigwig_gzip:88dbfc56eef0b8db'}"
 
     input:
     tuple val(meta), path(tag_dir)
