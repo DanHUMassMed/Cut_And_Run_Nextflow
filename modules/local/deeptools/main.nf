@@ -1,5 +1,5 @@
 /*
- * Indexes a BAM file using samtools index.
+ * Generates normalized BigWig coverage tracks from an indexed BAM using deepTools bamCoverage.
  *
  * Reference:
  * https://deeptools.readthedocs.io/en/develop/content/tools/bamCoverage.html
@@ -14,28 +14,22 @@ process DEEPTOOLS_BAM_BW {
         : 'community.wave.seqera.io/library/deeptools_samtools:22ef5f45259c4336'}"
 
     input:
-    tuple val(meta), path(sam)
+    tuple val(meta), path(bam), path(bai)
 
     output:
-    tuple val(meta), path("${prefix}.bam"), path("${prefix}.bam.bai"), emit: bam_bai
-    tuple val(meta), path("${prefix}.bw")                            , emit: bigwig
-    tuple val("${task.process}"), val('samtools'), eval("(samtools --version 2>&1 || true) | sed '1!d;s/^.*samtools //'"), emit: versions_samtools, topic: versions
+    tuple val(meta), path("${prefix}.bw"), emit: bigwig
     tuple val("${task.process}"), val('deeptools'), eval('(bamCoverage --version 2>&1 || true) | sed "s/bamCoverage //g"'), emit: versions_deeptools, topic: versions
 
     script:
     def args = task.ext.args ?: "--normalizeUsing ${params.bamcoverage_norm} --binSize ${params.bamcoverage_bin_size}"
     prefix = task.ext.prefix ?: "${meta.id}"
     """
-    samtools view -@ ${task.cpus} -bh "${sam}" > "${prefix}.bam"
-    samtools index -@ ${task.cpus} "${prefix}.bam"
-    bamCoverage -b "${prefix}.bam" -p ${task.cpus} ${args} -o "${prefix}.bw"
+    bamCoverage -b "${bam}" -p ${task.cpus} ${args} -o "${prefix}.bw"
     """
 
     stub:
     prefix = task.ext.prefix ?: "${meta.id}"
     """
-    touch "${prefix}.bam"
-    touch "${prefix}.bam.bai"
     touch "${prefix}.bw"
     """
 }

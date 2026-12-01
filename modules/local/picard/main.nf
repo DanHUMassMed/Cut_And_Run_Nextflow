@@ -8,11 +8,11 @@ process PICARD_DEDUP {
         : 'community.wave.seqera.io/library/picard:2.5.0--ae1bfd53d47863a8'}"
 
     input:
-    tuple val(meta), path(sam)
+    tuple val(meta), path(bam)
 
     output:
     tuple val(meta), path("${prefix}_dedup.bam"), emit: bam
-    tuple val(meta), path("${prefix}_dup.txt")        , emit: metrics
+    tuple val(meta), path("${prefix}_dup.txt")  , emit: metrics
     tuple val("${task.process}"), val('picard'), eval("(picard MarkDuplicates --version 2>&1 || true) | sed -n 's/.*Version://p' | head -n 1"), emit: versions_picard, topic: versions
 
 
@@ -24,22 +24,15 @@ process PICARD_DEDUP {
     """
     mkdir -p tmp_picard
 
-    picard -Xmx${avail_mem}M SortSam \\
-        INPUT="${sam}" \\
-        OUTPUT="${prefix}_sort.bam" \\
-        VALIDATION_STRINGENCY=${stringency} \\
-        TMP_DIR=tmp_picard \\
-        SORT_ORDER=coordinate
-
     picard -Xmx${avail_mem}M MarkDuplicates \\
-        INPUT="${prefix}_sort.bam" \\
+        INPUT="${bam}" \\
         OUTPUT="${prefix}_dedup.bam" \\
         VALIDATION_STRINGENCY=${stringency} \\
         TMP_DIR=tmp_picard \\
         METRICS_FILE="${prefix}_dup.txt" \\
         REMOVE_DUPLICATES=${remove_dups}
 
-    rm -rf "${prefix}_sort.bam" tmp_picard
+    rm -rf tmp_picard
     """
 
     stub:

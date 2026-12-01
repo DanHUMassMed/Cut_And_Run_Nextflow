@@ -11,18 +11,17 @@
 #   - 02_multiqc/             (multiqc_*.html summary reports)
 #   - 03_align/               (*_bowtie2.log)
 #   - 04_dedup/               (*_dup.txt Picard duplication metrics)
+#   - 05_mapq_filter/         (*_mapqfilter.bam & *.bai — sorted, deduped, MAPQ-filtered)
 #   - 06_bam_stats/           (*.flagstat, *.idxstats, *.stats)
 #   - 07_homer/               (tag_dir/<sample>/ & ucsc_bw/*.bw, *.ucsc.bedGraph.gz)
-#   - 08_deeptools/bam_index/ (*.bam & *.bam.bai — sorted, deduped, MAPQ-filtered)
 #   - 08_deeptools/bw/        (*.bw deepTools normalized BigWig tracks)
 #   - pipeline_info/          (Nextflow report, timeline, trace, DAG, versions)
 #
 # Skipped (large intermediate or redundant files):
 #   - 01_trim/*.fq.gz         (trimmed FASTQs)
 #   - 02_fastqc/              (individual FastQC files; superseded by MultiQC)
-#   - 03_align/*.sam          (uncompressed Bowtie2 SAM files)
+#   - 03_align/*.bam          (raw Bowtie2 sorted BAMs)
 #   - 04_dedup/*.bam          (pre-MAPQ-filter BAMs)
-#   - 05_mapq_filter/         (uncompressed MAPQ-filtered SAMs)
 #
 # Usage:
 #   ./stage_dropbox.sh [extra rclone flags, e.g. --dry-run]
@@ -118,7 +117,7 @@ sync_dir "06_bam_stats" "samtools flagstat/idxstats/stats" \
 sync_dir "07_homer" "HOMER tag_dir/ and ucsc_bw/"
 
 # 6. Coordinate-sorted, deduplicated, MAPQ-filtered BAMs, BAIs, & deepTools BigWigs
-sync_dir "08_deeptools/bam_index" "indexed BAMs" \
+sync_dir "05_mapq_filter" "indexed MAPQ-filtered BAMs" \
     --include "*.bam" \
     --include "*.bam.bai"
 sync_dir "08_deeptools/bw" "deepTools BigWigs" \

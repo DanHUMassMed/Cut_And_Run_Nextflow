@@ -79,10 +79,9 @@ workflow {
     ========================================================================
     """.stripIndent()
 
-    def input_align_sam = "${params.outdir}/03_align/*_align.sam"
+    def input_align_bam = "${params.outdir}/03_align/*_align.sorted.bam"
     def input_dedup_bam = "${params.outdir}/04_dedup/*_dedup.bam"
-    def input_mapq_sam  = "${params.outdir}/05_mapq_filter/*_mapqfilter.sam"
-    def input_bam_bai   = "${params.outdir}/08_deeptools/bam_index/*.bam"
+    def input_mapq_bam  = "${params.outdir}/05_mapq_filter/*_mapqfilter.bam"
     def input_bedgraph  = "${params.outdir}/07_homer/ucsc_bw/*.ucsc.bedGraph.gz"
 
     //
@@ -103,16 +102,14 @@ workflow {
     def needs_existing_trimmed = (params.run_trimmed_fastqc || params.run_bowtie2_align) && !params.run_trimmomatic
     def needs_existing_align   = params.run_picard_dedup && !params.run_bowtie2_align
     def needs_existing_dedup   = params.run_mapq_filter && !params.run_picard_dedup
-    def needs_existing_mapq    = (params.run_deeptools_bam_bw || params.run_homer_tag_dir) && !params.run_mapq_filter
-    def needs_existing_bam_bai = params.run_bam_stats && !params.run_deeptools_bam_bw
+    def needs_existing_mapq    = (params.run_deeptools_bam_bw || params.run_bam_stats || params.run_homer_tag_dir) && !params.run_mapq_filter
 
-    def ch_raw_reads           = needs_raw_reads        ? resolvePairedFastq(input_fastq_glob, samplesheet_map, [], true) : channel.empty()
-    def ch_existing_trimmed    = needs_existing_trimmed ? resolvePairedFastq(input_trimmed_fastq_glob, samplesheet_map, ['.paired.trim', '_paired'], true) : channel.empty()
-    def ch_existing_align_sam  = needs_existing_align   ? resolveInputFiles(input_align_sam, samplesheet_map, ['_align.sam'], true) : channel.empty()
-    def ch_existing_dedup_bam  = needs_existing_dedup   ? resolveInputFiles(input_dedup_bam, samplesheet_map, ['_dedup.bam', '.bam'], true) : channel.empty()
-    def ch_existing_mapq_sam   = needs_existing_mapq    ? resolveInputFiles(input_mapq_sam, samplesheet_map, ['_mapqfilter.sam', '.sam'], true) : channel.empty()
-    def ch_existing_bam_bai    = needs_existing_bam_bai ? resolveBamBai(input_bam_bai, samplesheet_map, true) : channel.empty()
-    def ch_existing_bedgraph   = resolveInputFiles(input_bedgraph, samplesheet_map, ['.ucsc.bedGraph.gz', '.bedGraph.gz', '.bedGraph'], false)
+    def ch_raw_reads             = needs_raw_reads        ? resolvePairedFastq(input_fastq_glob, samplesheet_map, [], true) : channel.empty()
+    def ch_existing_trimmed      = needs_existing_trimmed ? resolvePairedFastq(input_trimmed_fastq_glob, samplesheet_map, ['.paired.trim', '_paired'], true) : channel.empty()
+    def ch_existing_align_bam    = needs_existing_align   ? resolveInputFiles(input_align_bam, samplesheet_map, ['_align.sorted.bam', '_align.bam', '.bam'], true) : channel.empty()
+    def ch_existing_dedup_bam    = needs_existing_dedup   ? resolveInputFiles(input_dedup_bam, samplesheet_map, ['_dedup.bam', '.bam'], true) : channel.empty()
+    def ch_existing_mapq_bam_bai = needs_existing_mapq    ? resolveBamBai(input_mapq_bam, samplesheet_map, ['_mapqfilter.bam', '.bam'], true) : channel.empty()
+    def ch_existing_bedgraph     = resolveInputFiles(input_bedgraph, samplesheet_map, ['.ucsc.bedGraph.gz', '.bedGraph.gz', '.bedGraph'], false)
 
     // Existing QC files for MULTIQC_ALL when individual upstream steps are skipped
     def ch_existing_raw_fastqc_zip     = (params.run_multiqc_all && !params.run_raw_fastqc)     ? channel.fromPath("${params.outdir}/02_fastqc/original/*.zip") : channel.empty()
@@ -128,10 +125,9 @@ workflow {
     CUTANDRUN_BASE(
         ch_raw_reads,
         ch_existing_trimmed,
-        ch_existing_align_sam,
+        ch_existing_align_bam,
         ch_existing_dedup_bam,
-        ch_existing_mapq_sam,
-        ch_existing_bam_bai,
+        ch_existing_mapq_bam_bai,
         ch_existing_bedgraph,
         ch_existing_raw_fastqc_zip,
         ch_existing_trimmomatic_log,

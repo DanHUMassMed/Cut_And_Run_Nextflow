@@ -28,10 +28,9 @@ workflow CUTANDRUN_BASE {
     take:
     ch_raw_reads                   // channel: [ val(meta), [ path(r1), path(r2) ] ]
     ch_existing_trimmed            // channel: [ val(meta), [ path(r1), path(r2) ] ]
-    ch_existing_align_sam          // channel: [ val(meta), path(sam) ]
+    ch_existing_align_bam          // channel: [ val(meta), path(bam) ]
     ch_existing_dedup_bam          // channel: [ val(meta), path(bam) ]
-    ch_existing_mapq_sam           // channel: [ val(meta), path(sam) ]
-    ch_existing_bam_bai            // channel: [ val(meta), path(bam), path(bai) ]
+    ch_existing_mapq_bam_bai       // channel: [ val(meta), path(bam), path(bai) ]
     ch_existing_bedgraph           // channel: [ val(meta), path(bedgraph) ]
     ch_existing_raw_fastqc_zip     // channel: path(zip)
     ch_existing_trimmomatic_log    // channel: path(log)
@@ -104,9 +103,9 @@ workflow CUTANDRUN_BASE {
     }
 
     //
-    // Step 03: Paired-End Genome Alignment with Bowtie2 (on trimmed paired reads)
+    // Step 03: Paired-End Genome Alignment with Bowtie2 (piped to samtools sort BAM)
     //
-    def ch_align_sam   = ch_existing_align_sam
+    def ch_align_bam   = ch_existing_align_bam
     def ch_bowtie2_log = channel.empty()
 
     if (params.run_bowtie2_align) {
@@ -114,66 +113,65 @@ workflow CUTANDRUN_BASE {
             ch_trimmed_reads,
             ch_bowtie2_index
         )
-        ch_align_sam   = BOWTIE2_ALIGN.out.sam
+        ch_align_bam   = BOWTIE2_ALIGN.out.bam
         ch_bowtie2_log = BOWTIE2_ALIGN.out.log
     }
 
     //
-    // Step 04: Coordinate Sorting & Duplicate Removal with Picard
+    // Step 04: Duplicate Removal with Picard MarkDuplicates (on coordinate-sorted BAM)
     //
     def ch_dedup_bam     = ch_existing_dedup_bam
     def ch_dedup_metrics = channel.empty()
 
     if (params.run_picard_dedup) {
-        PICARD_DEDUP(ch_align_sam)
+        PICARD_DEDUP(ch_align_bam)
         ch_dedup_bam     = PICARD_DEDUP.out.bam
         ch_dedup_metrics = PICARD_DEDUP.out.metrics
     }
 
     //
-    // Step 05: Low-Quality Read Filtering (MAPQ >= params.mapq_threshold) with samtools
+    // Step 05: Low-Quality Read Filtering (MAPQ >= params.mapq_threshold) & BAM Indexing
     //
-    def ch_mapq_sam = ch_existing_mapq_sam
+    def ch_mapq_bam_bai = ch_existing_mapq_bam_bai
+    def ch_mapq_bam     = ch_existing_mapq_bam_bai.map { meta, bam, _bai -> [ meta, bam ] }
 
     if (params.run_mapq_filter) {
         SAMTOOLS_MAPQ_FILTER(ch_dedup_bam)
-        ch_mapq_sam = SAMTOOLS_MAPQ_FILTER.out.sam
+        ch_mapq_bam_bai = SAMTOOLS_MAPQ_FILTER.out.bam_bai
+        ch_mapq_bam     = SAMTOOLS_MAPQ_FILTER.out.bam
     }
 
     //
-    // Step 06: SAM-to-BAM Conversion, Indexing, & deepTools RPKM BigWig
+    // Step 06: deepTools Normalized BigWig Generation (from indexed MAPQ-filtered BAM)
     //
-    def ch_bam_bai = channel.empty()
     def ch_rpkm_bw = channel.empty()
 
     if (params.run_deeptools_bam_bw) {
-        DEEPTOOLS_BAM_BW(ch_mapq_sam)
-        ch_bam_bai = DEEPTOOLS_BAM_BW.out.bam_bai
+        DEEPTOOLS_BAM_BW(ch_mapq_bam_bai)
         ch_rpkm_bw = DEEPTOOLS_BAM_BW.out.bigwig
     }
 
     //
     // Step 06b: BAM Alignment, Chromosome, & Insert-Size Stats (samtools)
     //
-    def ch_bam_for_stats = params.run_deeptools_bam_bw ? ch_bam_bai : ch_existing_bam_bai
-    def ch_bam_flagstat  = channel.empty()
-    def ch_bam_idxstats  = channel.empty()
-    def ch_bam_stats     = channel.empty()
+    def ch_bam_flagstat = channel.empty()
+    def ch_bam_idxstats = channel.empty()
+    def ch_bam_stats    = channel.empty()
 
     if (params.run_bam_stats) {
-        SAMTOOLS_BAM_STATS(ch_bam_for_stats)
+        SAMTOOLS_BAM_STATS(ch_mapq_bam_bai)
         ch_bam_flagstat = SAMTOOLS_BAM_STATS.out.flagstat
         ch_bam_idxstats = SAMTOOLS_BAM_STATS.out.idxstats
         ch_bam_stats    = SAMTOOLS_BAM_STATS.out.stats
     }
 
     //
-    // Step 07: HOMER Tag Directory
+    // Step 07: HOMER Tag Directory (directly from BAM)
     //
     def ch_tagdir = channel.empty()
 
     if (params.run_homer_tag_dir) {
-        HOMER_TAG_DIR(ch_mapq_sam)
+        HOMER_TAG_DIR(ch_mapq_bam)
         ch_tagdir = HOMER_TAG_DIR.out.tagdir
     }
 
@@ -281,12 +279,12 @@ workflow CUTANDRUN_BASE {
     trimmomatic_log     = ch_trimmomatic_log
     trimmed_fastqc_html = ch_trimmed_fastqc_html
     trimmed_multiqc     = ch_trimmed_multiqc
-    align_sam           = ch_align_sam
+    align_bam           = ch_align_bam
     bowtie2_log         = ch_bowtie2_log
     dedup_bam           = ch_dedup_bam
     dedup_metrics       = ch_dedup_metrics
-    mapq_sam            = ch_mapq_sam
-    bam_bai             = ch_bam_bai
+    mapq_bam            = ch_mapq_bam
+    mapq_bam_bai        = ch_mapq_bam_bai
     rpkm_bw             = ch_rpkm_bw
     bam_flagstat        = ch_bam_flagstat
     bam_idxstats        = ch_bam_idxstats

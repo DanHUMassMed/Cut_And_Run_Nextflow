@@ -11,7 +11,9 @@ process SAMTOOLS_MAPQ_FILTER {
     tuple val(meta), path(bam)
 
     output:
-    tuple val(meta), path("${prefix}_mapqfilter.sam"), emit: sam
+    tuple val(meta), path("${prefix}_mapqfilter.bam")                                         , emit: bam
+    tuple val(meta), path("${prefix}_mapqfilter.bam.bai")                                     , emit: bai
+    tuple val(meta), path("${prefix}_mapqfilter.bam"), path("${prefix}_mapqfilter.bam.bai")   , emit: bam_bai
     tuple val("${task.process}"), val('samtools'), eval("(samtools --version 2>&1 || true) | sed '1!d;s/^.*samtools //'"), emit: versions_samtools, topic: versions
 
     script:
@@ -20,15 +22,19 @@ process SAMTOOLS_MAPQ_FILTER {
     """
     samtools view \\
         -@ ${task.cpus} \\
-        -h \\
+        -b \\
         ${args} \\
-        "${bam}" > "${prefix}_mapqfilter.sam"
+        -o "${prefix}_mapqfilter.bam" \\
+        "${bam}"
+
+    samtools index -@ ${task.cpus} "${prefix}_mapqfilter.bam"
     """
 
     stub:
     prefix = task.ext.prefix ?: "${meta.id}"
     """
-    touch "${prefix}_mapqfilter.sam"
+    touch "${prefix}_mapqfilter.bam"
+    touch "${prefix}_mapqfilter.bam.bai"
     """
 }
 

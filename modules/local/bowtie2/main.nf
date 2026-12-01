@@ -12,9 +12,10 @@ process BOWTIE2_ALIGN {
     tuple val(index_meta), path(index)
 
     output:
-    tuple val(meta), path("${prefix}_align.sam")  , emit: sam
-    tuple val(meta), path("${prefix}_bowtie2.log"), emit: log
+    tuple val(meta), path("${prefix}_align.sorted.bam"), emit: bam
+    tuple val(meta), path("${prefix}_bowtie2.log")     , emit: log
     tuple val("${task.process}"), val('bowtie2'), eval("(bowtie2 --version 2>&1 || true) | sed -n 's/.*bowtie2-align-s version //p'"), emit: versions_bowtie2, topic: versions
+    tuple val("${task.process}"), val('samtools'), eval("(samtools --version 2>&1 || true) | sed '1!d;s/^.*samtools //'"), emit: versions_samtools, topic: versions
 
 
     script:
@@ -29,14 +30,16 @@ process BOWTIE2_ALIGN {
         -p ${task.cpus} \\
         -x "\${INDEX}" \\
         -1 "${reads[0]}" -2 "${reads[1]}" \\
-        -S "${prefix}_align.sam" \\
-        2> >(tee "${prefix}_bowtie2.log" >&2)
+        2> "${prefix}_bowtie2.log" \\
+        | samtools sort -@ ${task.cpus} -o "${prefix}_align.sorted.bam" -
+
+    cat "${prefix}_bowtie2.log" >&2
     """
 
     stub:
     prefix = task.ext.prefix ?: "${meta.id}"
     """
-    touch "${prefix}_align.sam"
+    touch "${prefix}_align.sorted.bam"
     touch "${prefix}_bowtie2.log"
     """
 }

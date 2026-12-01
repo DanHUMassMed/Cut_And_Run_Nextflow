@@ -113,11 +113,11 @@ def resolveInputFiles(pattern, samplesheet_map, suffixes, check_if_exists = true
         }
 }
 
-def resolveBamBai(pattern, samplesheet_map, check_if_exists = true) {
+def resolveBamBai(pattern, samplesheet_map, suffixes = ['.bam'], check_if_exists = true) {
     channel
         .fromPath(pattern, checkIfExists: check_if_exists)
         .map { bam ->
-            def sample_id = extractSampleId(bam, ['.bam'])
+            def sample_id = extractSampleId(bam, suffixes)
             def bai = file("${bam}.bai", checkIfExists: true)
             [ buildMeta(sample_id, samplesheet_map), bam, bai ]
         }

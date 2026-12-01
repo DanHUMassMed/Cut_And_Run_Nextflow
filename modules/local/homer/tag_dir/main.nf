@@ -8,7 +8,7 @@ process HOMER_TAG_DIR {
         : 'community.wave.seqera.io/library/bioconductor-deseq2_bioconductor-edger_homer_samtools_pruned:a8f4c58755bb281b'}"
 
     input:
-    tuple val(meta), path(sam)
+    tuple val(meta), path(bam)
 
     output:
     tuple val(meta), path("tag_dir/${prefix}")             , emit: tagdir
@@ -19,7 +19,7 @@ process HOMER_TAG_DIR {
     prefix = task.ext.prefix ?: "${meta.id}"
     """
     mkdir -p "tag_dir"
-    makeTagDirectory "tag_dir/${prefix}" ${args} "${sam}"
+    makeTagDirectory "tag_dir/${prefix}" ${args} "${bam}"
     """
 
     stub:
