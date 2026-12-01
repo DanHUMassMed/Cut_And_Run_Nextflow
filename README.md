@@ -5,9 +5,9 @@
 [![run with singularity](https://img.shields.io/badge/run%20with-singularity-1d355c.svg?labelColor=000000)](https://sylabs.io/docs/)
 [![Executor: LSF](https://img.shields.io/badge/executor-LSF%20%7C%20local-blue)](https://www.nextflow.io/docs/latest/executor.html#lsf)
 
-A modular **Nextflow DSL2** pipeline for upstream **CUT&RUN** paired-end sequencing processing—from raw FASTQ quality control and adapter trimming through alignment, duplicate removal, MAPQ filtering, BAM indexing, HOMER tag directory generation, and normalized BigWig track creation.
+A modular **Nextflow DSL2** pipeline for upstream **CUT&RUN** paired-end sequencing processing—from raw FASTQ quality control and adapter trimming through Bowtie2 alignment to sorted BAM, duplicate removal, MAPQ filtering and indexing, BAM QC statistics, HOMER tag directories, normalized BigWig track generation, and unified MultiQC reporting.
 
-Designed for **UMass Chan HPC (LSF)** with containerized execution via **Singularity** and **Docker**, engineered to feed directly into the downstream [Cut_And_Run_Analysis](https://github.com/DanHUMassMed/Cut_And_Run_Analysis) peak-calling and motif discovery pipeline.
+Designed for **UMass Chan HPC (IBM Spectrum LSF)** with containerized execution via **Singularity** and **Docker**, engineered to feed directly into the downstream [Cut_And_Run_Analysis](https://github.com/DanHUMassMed/Cut_And_Run_Analysis) peak-calling and motif discovery pipeline.
 
 ---
 
@@ -22,10 +22,10 @@ Designed for **UMass Chan HPC (LSF)** with containerized execution via **Singula
 - [Configuration Reference](#configuration-reference)
   - [Core Paths & Inputs](#core-paths--inputs)
   - [Step Toggles & Intermediate Fallbacks](#step-toggles--intermediate-fallbacks)
-  - [Output Publishing Controls](#output-publishing-controls)
   - [Reference & Tool Parameters](#reference--tool-parameters)
   - [Samplesheet Format](#samplesheet-format)
 - [Output Directory Structure](#output-directory-structure)
+- [Post-Run Dropbox Staging](#post-run-dropbox-staging)
 - [Testing & Stub Runs](#testing--stub-runs)
 - [Authors & Citation](#authors--citation)
 
@@ -35,15 +35,17 @@ Designed for **UMass Chan HPC (LSF)** with containerized execution via **Singula
 
 | Step | Process | Tool(s) | Published Directory | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| **00** | `FASTQC_RAW` & `MULTIQC_RAW` | FastQC, MultiQC | `02_fastqc/original`, `02_multiqc` | Raw paired-end FASTQ quality control and aggregated MultiQC report |
+| **00** | `FASTQC_RAW` & `MULTIQC_RAW` | FastQC (`0.12.1`), MultiQC (`1.35`) | `02_fastqc/original`, `02_multiqc` | Raw paired-end FASTQ quality control and MultiQC report (`multiqc_original_report.html`) |
 | **01** | `TRIMMOMATIC` | Trimmomatic PE (`0.39`) | `01_trim` | Paired-end Illumina adapter (`TruSeq3-PE-2.fa`) and sliding-window quality trimming |
-| **02** | `FASTQC_TRIMMED` & `MULTIQC_TRIMMED` | FastQC, MultiQC | `02_fastqc/trimmed`, `02_multiqc` | Post-trimming FASTQ quality control and aggregated MultiQC report |
-| **03** | `BOWTIE2_ALIGN` | Bowtie2 | `03_align` | Paired-end alignment (`--very-sensitive -N 0 -X 500`) to reference genome |
-| **04** | `PICARD_DEDUP` | Picard (`2.5.0`) | `04_dedup` | Coordinate sorting (`SortSam`) and duplicate removal (`MarkDuplicates`) |
-| **05** | `SAMTOOLS_MAPQ_FILTER` | Samtools | `05_mapq_filter` | Low-quality alignment filtering (`samtools view -h -q 10`) |
-| **06** | `INDEX_BAM` | Samtools, deepTools | `06_index_bam`, `08_bigwig/deepTools` | SAM-to-BAM conversion, `.bam.bai` indexing, and `bamCoverage` RPKM BigWig track |
-| **07** | `HOMER_UCSC` | HOMER (`4.11`) | `07_homer` | `makeTagDirectory` and `makeUCSCfile` normalized `.ucsc.bedGraph.gz` track |
-| **08** | `UCSC_BEDGRAPHTOBIGWIG` | UCSC `bedGraphToBigWig` | `08_bigwig/UCSC` | Coordinate-sorted bedGraph conversion to UCSC `.bw` BigWig track |
+| **02** | `FASTQC_TRIMMED` & `MULTIQC_TRIMMED` | FastQC (`0.12.1`), MultiQC (`1.35`) | `02_fastqc/trimmed`, `02_multiqc` | Post-trimming FASTQ quality control and MultiQC report (`multiqc_trimmed_report.html`) |
+| **03** | `BOWTIE2_ALIGN` | Bowtie2 (`2.5.4`), Samtools | `03_align` | Paired-end alignment piped directly into `samtools sort` (`*_align.sorted.bam`) |
+| **04** | `PICARD_DEDUP` | Picard (`3.5.0`) | `04_dedup` | Duplicate marking/removal (`MarkDuplicates`) on coordinate-sorted BAMs (`*_dedup.bam`, `*_dup.txt`) |
+| **05** | `SAMTOOLS_MAPQ_FILTER` | Samtools | `05_mapq_filter` | MAPQ filtering (`samtools view -b -q 10`) and BAM indexing (`*_mapqfilter.bam`, `*_mapqfilter.bam.bai`) |
+| **06** | `DEEPTOOLS_BAM_BW` | deepTools (`3.5.5`) | `08_deeptools/bw` | Normalized BigWig signal track generation via `bamCoverage` (`*.bw`) |
+| **06b** | `SAMTOOLS_BAM_STATS` | Samtools | `06_bam_stats` | Alignment, chromosome, and insert-size statistics (`*.flagstat`, `*.idxstats`, `*.stats`) |
+| **07** | `HOMER_TAG_DIR` | HOMER (`4.11`), Samtools | `07_homer/tag_dir` | HOMER tag directory creation (`makeTagDirectory`) directly from MAPQ-filtered BAMs |
+| **08** | `HOMER_UCSC_BW` | HOMER (`4.11`), UCSC `bedGraphToBigWig` (`482`) | `07_homer/ucsc_bw` | Normalized UCSC `.ucsc.bedGraph.gz` and coordinate-sorted `.bw` BigWig track generation |
+| **09** | `MULTIQC_ALL` | MultiQC (`1.35`) | `02_multiqc` | Unified QC report combining FastQC, Trimmomatic, Bowtie2, Picard, and Samtools (`multiqc_all_report.html`) |
 
 ---
 
@@ -52,27 +54,29 @@ Designed for **UMass Chan HPC (LSF)** with containerized execution via **Singula
 ```mermaid
 flowchart TD
     FQ["Raw Paired-End FASTQs<br/>(*_R{1,2}_*.f*q.gz)"] --> S00["Step 00: FASTQC_RAW & MULTIQC_RAW<br/>(02_fastqc/original & 02_multiqc)"]
-    FQ --> S01["Step 01: TRIMMOMATIC<br/>(01_trim/*_paired.fq.gz)"]
+    FQ --> S01["Step 01: TRIMMOMATIC<br/>(01_trim/*_paired.fq.gz & *_trimmomatic.log)"]
     S01 --> S02["Step 02: FASTQC_TRIMMED & MULTIQC_TRIMMED<br/>(02_fastqc/trimmed & 02_multiqc)"]
-    S01 --> S03["Step 03: BOWTIE2_ALIGN<br/>(03_align/*_bowtieoutput.sam)"]
+    S01 --> S03["Step 03: BOWTIE2_ALIGN<br/>(03_align/*_align.sorted.bam & *_bowtie2.log)"]
     BT2[("Bowtie2 Index")] --> S03
-    S03 --> S04["Step 04: PICARD_DEDUP<br/>(04_dedup/*_PicardDedup.bam & *_dup.txt)"]
-    S04 --> S05["Step 05: SAMTOOLS_MAPQ_FILTER<br/>(05_mapq_filter/*_PicardDedup_mapqfilt.sam)"]
-    S05 --> S06["Step 06: INDEX_BAM<br/>(06_index_bam/*.bam, *.bam.bai & 08_bigwig/deepTools/*.bw)"]
-    S05 --> S07["Step 07: HOMER_UCSC<br/>(07_homer/tag_dir/<sample>/ & 07_homer/UCSC/*.ucsc.bedGraph.gz)"]
-    S07 --> S08["Step 08: UCSC_BEDGRAPHTOBIGWIG<br/>(08_bigwig/UCSC/*.bw)"]
+    S03 --> S04["Step 04: PICARD_DEDUP<br/>(04_dedup/*_dedup.bam & *_dup.txt)"]
+    S04 --> S05["Step 05: SAMTOOLS_MAPQ_FILTER<br/>(05_mapq_filter/*_mapqfilter.bam & .bai)"]
+    S05 --> S06["Step 06: DEEPTOOLS_BAM_BW<br/>(08_deeptools/bw/*.bw)"]
+    S05 --> S06b["Step 06b: SAMTOOLS_BAM_STATS<br/>(06_bam_stats/*.flagstat, .idxstats, .stats)"]
+    S05 --> S07["Step 07: HOMER_TAG_DIR<br/>(07_homer/tag_dir/&lt;sample&gt;/)"]
+    S07 --> S08["Step 08: HOMER_UCSC_BW<br/>(07_homer/ucsc_bw/*.bw & *.ucsc.bedGraph.gz)"]
     CS[("chrom.sizes")] --> S08
+    S00 & S01 & S02 & S03 & S04 & S06b --> S09["Step 09: MULTIQC_ALL<br/>(02_multiqc/multiqc_all_report.html)"]
 ```
 
 ---
 
 ## Key Features
 
-- **Per-Step Toggles with Automatic Intermediate Fallbacks:** Every processing stage (`run_raw_fastqc` through `run_ucsc_bigwig`) can be enabled or disabled independently in `config/experiment.config`. When an upstream step is turned off, the pipeline automatically resolves pre-existing intermediate files from `results/<experiment>/` (or custom `input_*` globs).
-- **Separation of Code & Experiment State:** The pipeline repository stays clean and read-only while experiment-specific configs, logs, `work/` directories, and `results/` live in a dedicated experiment run folder (see [`docs/Example_Run`](docs/Example_Run)).
-- **Selective Intermediate Publishing:** Control disk usage by toggling whether large intermediate SAM/BAM files (`publish_align_sam`, `publish_dedup_bam`, `publish_mapq_sam`) are copied to `results/` while keeping Picard duplication metrics (`*_dup.txt`) published.
-- **0-Byte Placeholder Guard:** Automatically detects and skips 0-byte unhydrated Dropbox placeholder FASTQ files with a warning rather than failing mid-run.
-- **Built-in Provenance & Telemetry:** Automatically generates Nextflow execution timeline, report, trace, DAG, and collated tool version YAML (`software_mqc_versions.yml`) in `results/<experiment>/pipeline_info/`.
+- **BAM-Only Alignment Chain:** Bowtie2 pipes directly into `samtools sort`, Picard deduplicates sorted BAMs directly, and `SAMTOOLS_MAPQ_FILTER` produces indexed BAMs consumed by deepTools, `samtools` stats, and HOMER—eliminating uncompressed SAM intermediates.
+- **Per-Step Toggles with Fail-Fast Fallbacks:** Every processing stage (`run_raw_fastqc` through `run_multiqc_all`) defaults to `false` in `nextflow.config` and is enabled per experiment via `-c config/experiment.config`. When an upstream step is disabled, downstream steps automatically resolve pre-existing outputs from `${params.outdir}` with `checkIfExists: true` and fail fast if required inputs are missing.
+- **Hard-Linked Publishing by Default:** `publish_dir_mode = 'link'` avoids duplicating large files across `work/` and `results/` on shared HPC filesystems (overrideable with `--publish_dir_mode copy` across filesystems).
+- **UMass LSF Resource Scaling:** Configured for per-core LSF memory accounting (`perJobMemLimit = false`, `perTaskReserve = false`), attempt-scaled `memory` and `time` (`4.h * task.attempt`, `maxRetries = 2`), automatic routing from `short` (≤8h) to `long` (>8h), and upper `resourceLimits`.
+- **Built-in Provenance & Telemetry:** Generates Nextflow execution timeline, report, trace, DAG, and collated tool versions (`software_mqc_versions.yml`) in `results/<experiment>/pipeline_info/`.
 
 ---
 
@@ -80,30 +84,34 @@ flowchart TD
 
 ```text
 Cut_And_Run_Nextflow/
-├── main.nf                         # Pipeline entrypoint, input channel resolution & validation
+├── main.nf                         # Pipeline entrypoint, validation & channel resolution
 ├── nextflow.config                 # Global default parameters, profiles, and reporting config
-├── modules.json                    # Module metadata manifest
+├── lib/
+│   └── utils.nf                    # Samplesheet parsing, reference & input channel resolvers
 ├── workflows/
-│   └── cutandrun_base.nf           # Primary DSL2 workflow wiring Steps 00–08
+│   └── cutandrun_base.nf           # Primary DSL2 workflow wiring Steps 00–09
 ├── conf/
-│   ├── base.config                 # LSF executor defaults & process resource labels
+│   ├── base.config                 # UMass LSF executor defaults, retry scaling & process labels
 │   └── modules.config              # Per-module ext.args and publishDir rules
 ├── assets/
-│   └── adapters/
-│       └── TruSeq3-PE-2.fa         # Bundled Illumina TruSeq3 paired-end adapter sequences
+│   ├── adapters/
+│   │   └── TruSeq3-PE-2.fa         # Bundled Illumina TruSeq3 paired-end adapter sequences
+│   └── multiqc_config.yaml         # MultiQC unified report configuration
 ├── modules/
 │   └── local/
-│       ├── fastqc/                 # Step 00 & 02: FastQC module
-│       ├── multiqc/                # Step 00 & 02: MultiQC aggregation module
+│       ├── fastqc/                 # Step 00 & 02: FastQC
+│       ├── multiqc/                # Step 00, 02 & 09: MultiQC
 │       ├── trimmomatic/            # Step 01: Trimmomatic PE adapter trimming
-│       ├── bowtie2_align/          # Step 03: Bowtie2 paired-end alignment
-│       ├── picard_dedup/           # Step 04: Picard SortSam & MarkDuplicates
-│       ├── samtools_mapq_filter/   # Step 05: samtools view MAPQ filtering
-│       ├── index_bam/              # Step 06: samtools BAM/BAI + deepTools bamCoverage
-│       ├── homer_ucsc/             # Step 07: HOMER makeTagDirectory & makeUCSCfile
-│       └── ucsc_bigwig/            # Step 08: UCSC bedGraphToBigWig conversion
+│       ├── bowtie2/                # Step 03: Bowtie2 alignment piped to samtools sort
+│       ├── picard/                 # Step 04: Picard 3.5.0 MarkDuplicates
+│       ├── samtools/               # Step 05: MAPQ filtering & BAM indexing
+│       │   └── stats/              # Step 06b: samtools flagstat, idxstats & stats
+│       ├── deeptools/              # Step 06: deepTools bamCoverage BigWig generation
+│       └── homer/
+│           ├── tag_dir/            # Step 07: HOMER makeTagDirectory
+│           └── ucsc_bw/            # Step 08: HOMER makeUCSCfile & UCSC bedGraphToBigWig
 └── docs/
-    └── Example_Run/                # Template experiment directory (run.sh + config/)
+    └── Example_Run/                # Template experiment directory (run.sh, stage_dropbox.sh, config/)
 ```
 
 ---
@@ -116,10 +124,10 @@ Cut_And_Run_Nextflow/
 
 | Profile | Container Engine | Executor | Description |
 | :--- | :--- | :--- | :--- |
-| *(default)* | Singularity (`autoMounts = true`) | `lsf` | Default HPC execution using Singularity containers on LSF queues (`short`/`long`) |
+| *(default)* | Singularity (`autoMounts = true`) | `lsf` | Default HPC execution using Singularity containers on LSF (`short` ≤8h / `long` >8h) |
 | `singularity` | Singularity | `lsf` | Explicit Singularity container profile |
-| `docker` | Docker | `lsf` / `local` | Runs processes in Docker containers with automatic volume mounts |
-| `local` | Host PATH | `local` | Disables Singularity and runs processes locally on the host machine |
+| `docker` | Docker | `lsf` / `local` | Runs processes in Docker containers with `-u $(id -u):$(id -g)` |
+| `local` | Host PATH | `local` | Disables Singularity/Docker and runs processes locally on the host machine |
 | `debug` | Inherited | Inherited | Enables hash dumping, prints `$HOSTNAME`, disables cleanup, and validates process names |
 
 > [!TIP]
@@ -148,12 +156,13 @@ Pipeline_Run/
 │   └── samplesheet.csv     # Required sample metadata mapping
 ├── data/
 │   └── fastq/              # Place or symlink raw *_R1_*.fastq.gz and *_R2_*.fastq.gz here
-└── run.sh                  # Wrapper script invoking Nextflow
+├── run.sh                  # Wrapper script invoking Nextflow with -c config/experiment.config
+└── stage_dropbox.sh        # Post-run script to sync results to Dropbox via rclone
 ```
 
 ### 2. Configure `config/experiment.config`
 
-Edit `config/experiment.config` to set your experiment name, FASTQ input directory, and output path:
+Edit `config/experiment.config` to set your experiment name, FASTQ directory, output path, and active `run_*` step toggles:
 
 ```groovy
 params {
@@ -166,7 +175,7 @@ params {
 
 ### 3. Run the Pipeline
 
-Use the helper script `run.sh` (or call `nextflow` directly):
+Use `run.sh` (or call `nextflow` directly with `-c config/experiment.config`):
 
 ```bash
 # Run on HPC with default Singularity + LSF settings
@@ -189,35 +198,27 @@ nextflow -c config/experiment.config run /path/to/Cut_And_Run_Nextflow -resume
 | `params.outdir` | `null` *(required)* | Output directory for published results (e.g., `"${launchDir}/results/${params.experiment}"`) |
 | `params.samplesheet` | `"${launchDir}/config/samplesheet.csv"` *(required)* | Required CSV mapping `sample_id` to sample metadata |
 | `params.email` | `null` | Notification email passed to `-N` by `run.sh` |
-| `params.rclone_remote` | `null` | Optional `rclone` remote path for Dropbox staging/sync scripts |
+| `params.rclone_remote` | `null` | Remote Dropbox path read by post-run `stage_dropbox.sh` |
+| `params.publish_dir_mode` | `'link'` | Nextflow `publishDir` mode (`'link'`, `'copy'`, `'symlink'`) |
+| `params.multiqc_config` | `"${projectDir}/assets/multiqc_config.yaml"` | MultiQC configuration file used by `MULTIQC_ALL` |
 
 ### Step Toggles & Intermediate Fallbacks
 
-Each pipeline stage can be toggled via boolean parameters. When a step is disabled (`false`) and a downstream step requires its output, the pipeline automatically reads existing files from the corresponding fallback glob:
+All step toggles default to `false` in `nextflow.config` (and are enabled in [`docs/Example_Run/config/experiment.config`](docs/Example_Run/config/experiment.config)). When an upstream step is disabled and a downstream step requires its outputs, the pipeline resolves existing files from the fallback glob below and fails immediately if none are found:
 
-| Step Toggle | Default | Fallback Parameter (when upstream step is `false`) | Default Fallback Glob |
+| Step Toggle | Default | Upstream Producer | Fallback Glob (when producer is `false`) |
 | :--- | :--- | :--- | :--- |
-| `run_raw_fastqc` | `true` | `input_fastq` | `"${params.fastq_dir}/*_R{1,2}_*.f*q.gz"` |
-| `run_trimmomatic` | `true` | `input_fastq` | `"${params.fastq_dir}/*_R{1,2}_*.f*q.gz"` |
-| `run_trimmed_fastqc` | `true` | `input_trimmed_fastq` *(if `run_trimmomatic = false`)* | `"${params.outdir}/01_trim/*_R{1,2}*_paired.fq.gz"` |
-| `run_bowtie2_align` | `true` | `input_trimmed_fastq` *(if `run_trimmomatic = false`)* | `"${params.outdir}/01_trim/*_R{1,2}*_paired.fq.gz"` |
-| `run_picard_dedup` | `true` | `input_align_sam` *(if `run_bowtie2_align = false`)* | `"${params.outdir}/03_align/*_bowtieoutput.sam"` |
-| `run_mapq_filter` | `true` | `input_dedup_bam` *(if `run_picard_dedup = false`)* | `"${params.outdir}/04_dedup/*_PicardDedup.bam"` |
-| `run_index_bam` | `true` | `input_mapq_sam` *(if `run_mapq_filter = false`)* | `"${params.outdir}/05_mapq_filter/*_PicardDedup_mapqfilt.sam"` |
-| `run_homer_ucsc` | `true` | `input_mapq_sam` *(if `run_mapq_filter = false`)* | `"${params.outdir}/05_mapq_filter/*_PicardDedup_mapqfilt.sam"` |
-| `run_ucsc_bigwig` | `true` | `input_bedgraph` *(if `run_homer_ucsc = false`)* | `"${params.outdir}/07_homer/UCSC/*.ucsc.bedGraph.gz"` |
-
-### Output Publishing Controls
-
-| Parameter | Default | Description |
-| :--- | :--- | :--- |
-| `publish_dir_mode` | `'copy'` | Nextflow `publishDir` mode (`'copy'`, `'symlink'`, `'link'`) |
-| `publish_align_sam` | `true` | Publish `03_align/*_bowtieoutput.sam` |
-| `publish_dedup_bam` | `false` | Publish `04_dedup/*_PicardDedup.bam` (`*_dup.txt` metrics are always published) |
-| `publish_mapq_sam` | `true` | Publish `05_mapq_filter/*_PicardDedup_mapqfilt.sam` |
-
-> [!IMPORTANT]
-> If you plan to re-run starting from Step 05 (`run_picard_dedup = false`, `run_mapq_filter = true`) after cleaning `work/`, set `publish_dedup_bam = true` during the initial run so `04_dedup/*_PicardDedup.bam` is available in `results/`.
+| `run_raw_fastqc` | `false` | — | `params.input_fastq` or `"${params.fastq_dir}/*_R{1,2}_*.f*q.gz"` |
+| `run_trimmomatic` | `false` | — | `params.input_fastq` or `"${params.fastq_dir}/*_R{1,2}_*.f*q.gz"` |
+| `run_trimmed_fastqc` | `false` | `run_trimmomatic` | `params.input_trimmed_fastq` or `"${params.outdir}/01_trim/*_R{1,2}*_paired.fq.gz"` |
+| `run_bowtie2_align` | `false` | `run_trimmomatic` | `params.input_trimmed_fastq` or `"${params.outdir}/01_trim/*_R{1,2}*_paired.fq.gz"` |
+| `run_picard_dedup` | `false` | `run_bowtie2_align` | `"${params.outdir}/03_align/*_align.sorted.bam"` |
+| `run_mapq_filter` | `false` | `run_picard_dedup` | `"${params.outdir}/04_dedup/*_dedup.bam"` |
+| `run_deeptools_bam_bw` | `false` | `run_mapq_filter` | `"${params.outdir}/05_mapq_filter/*_mapqfilter.bam"` (+ `.bai`) |
+| `run_bam_stats` | `false` | `run_mapq_filter` | `"${params.outdir}/05_mapq_filter/*_mapqfilter.bam"` (+ `.bai`) |
+| `run_homer_tag_dir` | `false` | `run_mapq_filter` | `"${params.outdir}/05_mapq_filter/*_mapqfilter.bam"` (+ `.bai`) |
+| `run_homer_ucsc_bw` | `false` | `run_homer_tag_dir` | *(None — requires `run_homer_tag_dir = true`)* |
+| `run_multiqc_all` | `false` | Live QC steps | Existing QC files under `01_trim/`, `02_fastqc/`, `03_align/`, `04_dedup/`, `06_bam_stats/` |
 
 ### Reference & Tool Parameters
 
@@ -226,17 +227,18 @@ Each pipeline stage can be toggled via boolean parameters. When a step is disabl
 | `trimmomatic_adapters` | `"${projectDir}/assets/adapters/TruSeq3-PE-2.fa"` | FASTA file of Illumina adapters for Trimmomatic `ILLUMINACLIP` |
 | `trimmomatic_illuminaclip` | `"2:25:7:1:true"` | Trimmomatic `ILLUMINACLIP` seed mismatches, palindrome/simple clip thresholds |
 | `trimmomatic_args` | `"SLIDINGWINDOW:4:10 TRAILING:3 MINLEN:10"` | Additional Trimmomatic quality trimming steps |
-| `bowtie2_index` | `"/share/data/umw_biocore/genome_data/c_elegans/ce11_ws245/ce11_ws245"` | Path prefix or directory for Bowtie2 reference index |
+| `bowtie2_index` | `"/share/data/umw_biocore/genome_data/c_elegans/ce11_ws245/ce11_ws245"` | Path prefix or single-index directory for Bowtie2 reference index |
 | `bowtie2_args` | `"--very-sensitive -N 0 -X 500"` | Bowtie2 alignment flags |
-| `chrom_sizes` | `"/share/data/umw_biocore/genome_data/c_elegans/ce11_ws245/ce11_ws245.chrom.sizes"` | Tab-delimited chromosome sizes file for `bedGraphToBigWig` |
-| `picard_validation_stringency` | `"LENIENT"` | Picard `VALIDATION_STRINGENCY` setting |
-| `picard_remove_duplicates` | `true` | Picard `REMOVE_DUPLICATES` boolean flag |
-| `mapq_threshold` | `10` | Minimum MAPQ score retained by `samtools view -q` |
+| `picard_validation_stringency` | `"LENIENT"` | Picard `MarkDuplicates` `--VALIDATION_STRINGENCY` setting |
+| `picard_remove_duplicates` | `true` | Picard `MarkDuplicates` `--REMOVE_DUPLICATES` boolean flag |
+| `mapq_threshold` | `10` | Minimum MAPQ score retained by `samtools view -b -q` |
 | `bamcoverage_norm` | `"RPKM"` | Normalization method passed to `bamCoverage --normalizeUsing` |
+| `bamcoverage_bin_size` | `10` | Bin size in bp passed to `bamCoverage --binSize` |
+| `chrom_sizes` | `"/share/data/umw_biocore/genome_data/c_elegans/ce11_ws245/ce11_ws245.chrom.sizes"` | Tab-delimited chromosome sizes file for `bedGraphToBigWig` |
 
 ### Samplesheet Format
 
-`config/samplesheet.csv` is **required** and validated at pipeline startup. Every input sample must have a unique `sample_id` row in the samplesheet (matching the FASTQ filename prefix); missing/empty samplesheets, duplicate `sample_id` entries, or unlisted samples will terminate the run with a validation error.
+`config/samplesheet.csv` is **required** and validated at pipeline startup. Every input sample must have a unique `sample_id` row matching its FASTQ filename prefix; missing/empty samplesheets, duplicate `sample_id` entries, or unlisted samples terminate the run with a validation error.
 
 ```csv
 sample_id,sample_name,condition,target,replicate,control_id
@@ -254,33 +256,37 @@ All outputs are written under `${params.outdir}` (typically `results/<experiment
 ```text
 results/<experiment>/
 ├── 01_trim/
-│   └── <sample>_R{1,2}_001_paired.fq.gz        # Trimmed paired-end FASTQ reads
+│   ├── <sample>_R{1,2}_001_paired.fq.gz        # Trimmed paired-end FASTQ reads
+│   └── <sample>_trimmomatic.log                # Trimmomatic trimming summary log
 ├── 02_fastqc/
 │   ├── original/                               # FastQC HTML & ZIP reports on raw reads
 │   └── trimmed/                                # FastQC HTML & ZIP reports on trimmed reads
 ├── 02_multiqc/
 │   ├── multiqc_original_report.html            # Aggregated MultiQC report (raw reads)
-│   └── multiqc_trimmed_report.html             # Aggregated MultiQC report (trimmed reads)
+│   ├── multiqc_trimmed_report.html             # Aggregated MultiQC report (trimmed reads)
+│   └── multiqc_all_report.html                 # Unified MultiQC report across all QC steps
 ├── 03_align/
-│   └── <sample>_bowtieoutput.sam               # Bowtie2 alignments (if publish_align_sam = true)
+│   ├── <sample>_align.sorted.bam               # Coordinate-sorted Bowtie2 alignment BAM
+│   └── <sample>_bowtie2.log                    # Bowtie2 alignment summary log
 ├── 04_dedup/
 │   ├── <sample>_dup.txt                        # Picard MarkDuplicates metrics
-│   └── <sample>_PicardDedup.bam                # Deduplicated BAM (if publish_dedup_bam = true)
+│   └── <sample>_dedup.bam                      # Coordinate-sorted deduplicated BAM
 ├── 05_mapq_filter/
-│   └── <sample>_PicardDedup_mapqfilt.sam       # MAPQ-filtered SAM (if publish_mapq_sam = true)
-├── 06_index_bam/
-│   ├── <sample>.bam                            # Coordinate-sorted, deduplicated, MAPQ-filtered BAM
-│   └── <sample>.bam.bai                        # BAM index
+│   ├── <sample>_mapqfilter.bam                 # Final sorted, deduplicated, MAPQ-filtered BAM
+│   └── <sample>_mapqfilter.bam.bai             # BAM index
+├── 06_bam_stats/
+│   ├── <sample>.flagstat                       # samtools flagstat output
+│   ├── <sample>.idxstats                       # samtools idxstats output
+│   └── <sample>.stats                          # samtools stats output
 ├── 07_homer/
 │   ├── tag_dir/
 │   │   └── <sample>/                           # HOMER tag directory
-│   └── UCSC/
-│       └── <sample>.ucsc.bedGraph.gz           # HOMER UCSC normalized bedGraph track
-├── 08_bigwig/
-│   ├── deepTools/
-│   │   └── <sample>.bw                         # deepTools bamCoverage RPKM BigWig track
-│   └── UCSC/
-│       └── <sample>.bw                         # UCSC bedGraphToBigWig track (from HOMER bedGraph)
+│   └── ucsc_bw/
+│       ├── <sample>.ucsc.bedGraph.gz           # HOMER UCSC normalized bedGraph track
+│       └── <sample>.bw                         # UCSC bedGraphToBigWig track
+├── 08_deeptools/
+│   └── bw/
+│       └── <sample>.bw                         # deepTools bamCoverage normalized BigWig track
 └── pipeline_info/
     ├── execution_report_<timestamp>.html       # Nextflow execution resource & status report
     ├── execution_timeline_<timestamp>.html     # Nextflow process execution timeline
@@ -291,15 +297,33 @@ results/<experiment>/
 
 ---
 
+## Post-Run Dropbox Staging
+
+Dropbox staging is intentionally executed **after** Nextflow exits (not inside the workflow DAG) so all asynchronous `publishDir` operations and `pipeline_info/` reports are complete before syncing.
+
+From your experiment directory:
+
+```bash
+# Preview what will be copied
+./stage_dropbox.sh --dry-run
+
+# Sync QC logs, MultiQC reports, indexed BAMs, BAM stats, HOMER outputs, BigWigs, and pipeline_info
+./stage_dropbox.sh
+```
+
+`stage_dropbox.sh` reads `experiment`, `outdir`, and `rclone_remote` from `config/experiment.config` and skips large intermediate FASTQs and pre-filter BAMs.
+
+---
+
 ## Testing & Stub Runs
 
-Every module includes a `stub:` block so you can verify channel wiring, sample parsing, step toggles, and output publishing without running heavy bioinformatics tools:
+Every module includes a `stub:` block to verify channel wiring, sample parsing, step toggles, and output publishing without executing heavy bioinformatics tools:
 
 ```bash
 nextflow -c config/experiment.config run /path/to/Cut_And_Run_Nextflow -profile local -stub-run
 ```
 
-To inspect the resolved configuration values prior to submitting jobs:
+To inspect resolved configuration values prior to submitting jobs:
 
 ```bash
 nextflow -c config/experiment.config config /path/to/Cut_And_Run_Nextflow

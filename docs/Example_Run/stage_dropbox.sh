@@ -71,19 +71,26 @@ if [[ ! -d "${RESULTS_DIR}" ]]; then
     exit 1
 fi
 
-RCLONE_FLAGS=(-P --transfers 4 --checkers 8 "$@")
+RCLONE_FLAGS=(-P --transfers 4 --checkers 8)
+if [[ $# -gt 0 ]]; then
+    RCLONE_FLAGS+=("$@")
+fi
 
 sync_dir() {
     local subdir="$1"
     local label="$2"
     shift 2
-    local filter_args=("$@")
 
     if [[ -d "${RESULTS_DIR}/${subdir}" ]]; then
         echo "-> Copying ${subdir} (${label})..."
-        rclone copy "${RCLONE_FLAGS[@]}" \
-            "${RESULTS_DIR}/${subdir}" "${REMOTE_DIR}/${subdir}/" \
-            "${filter_args[@]}"
+        if [[ $# -gt 0 ]]; then
+            rclone copy "${RCLONE_FLAGS[@]}" \
+                "${RESULTS_DIR}/${subdir}" "${REMOTE_DIR}/${subdir}/" \
+                "$@"
+        else
+            rclone copy "${RCLONE_FLAGS[@]}" \
+                "${RESULTS_DIR}/${subdir}" "${REMOTE_DIR}/${subdir}/"
+        fi
     else
         echo "-> Skipping ${subdir} (directory not found)"
     fi
@@ -102,7 +109,7 @@ sync_dir "01_trim"  "Trimmomatic logs" --include "*_trimmomatic.log"
 sync_dir "03_align" "Bowtie2 logs"     --include "*_bowtie2.log"
 
 # 2. MultiQC summary HTML reports (raw, trimmed, and unified multiqc_all)
-sync_dir "02_multiqc" "MultiQC HTML reports" --include "*.html"
+sync_dir "02_multiqc" "MultiQC HTML reports" --include "/*.html"
 
 # 3. Picard duplication metrics (*_dup.txt for library complexity / QC)
 sync_dir "04_dedup" "Picard duplication metrics" --include "*_dup.txt"
