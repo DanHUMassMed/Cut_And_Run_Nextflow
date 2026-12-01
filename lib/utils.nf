@@ -95,27 +95,27 @@ def resolveChromSizes(chrom_sizes_param) {
     return cs_file.exists() ? cs_file : []
 }
 
-def resolvePairedFastq(pattern, samplesheet_map, suffixes = []) {
+def resolvePairedFastq(pattern, samplesheet_map, suffixes = [], check_if_exists = true) {
     channel
-        .fromFilePairs(pattern)
+        .fromFilePairs(pattern, checkIfExists: check_if_exists)
         .map { pair_id, reads ->
             def sample_id = suffixes ? extractSampleId(pair_id, suffixes) : pair_id
             [ buildMeta(sample_id, samplesheet_map), reads ]
         }
 }
 
-def resolveInputFiles(pattern, samplesheet_map, suffixes) {
+def resolveInputFiles(pattern, samplesheet_map, suffixes, check_if_exists = true) {
     channel
-        .fromPath(pattern)
+        .fromPath(pattern, checkIfExists: check_if_exists)
         .map { file ->
             def sample_id = extractSampleId(file, suffixes)
             [ buildMeta(sample_id, samplesheet_map), file ]
         }
 }
 
-def resolveBamBai(pattern, samplesheet_map) {
+def resolveBamBai(pattern, samplesheet_map, check_if_exists = true) {
     channel
-        .fromPath(pattern)
+        .fromPath(pattern, checkIfExists: check_if_exists)
         .map { bam ->
             def sample_id = extractSampleId(bam, ['.bam'])
             def bai = file("${bam}.bai", checkIfExists: true)

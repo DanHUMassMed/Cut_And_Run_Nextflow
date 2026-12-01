@@ -235,6 +235,7 @@ workflow CUTANDRUN_BASE {
             )
             .flatten()
             .collect()
+            .ifEmpty { error("params.run_multiqc_all = true, but no QC input files were produced or found in ${params.outdir}.") }
             .map { files -> [ [ id: 'multiqc_all_report' ], files ] }
 
         def ch_multiqc_config = params.multiqc_config
