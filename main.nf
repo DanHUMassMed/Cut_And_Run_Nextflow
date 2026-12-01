@@ -93,7 +93,7 @@ workflow {
     // Resolve reference files for alignment and BigWig conversion
     //
     def ch_bowtie2_index       = params.run_bowtie2_align ? resolveBowtie2Index(params.bowtie2_index) : []
-    def ch_chrom_sizes         = resolveChromSizes(params.chrom_sizes)
+    def ch_chrom_sizes         = params.run_homer_ucsc_bw ? resolveChromSizes(params.chrom_sizes) : []
 
     //
     // Resolve required input and fallback channels (fail fast if an active step's inputs are missing)

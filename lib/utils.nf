@@ -89,10 +89,9 @@ def resolveBowtie2Index(index_param) {
 }
 def resolveChromSizes(chrom_sizes_param) {
     if (!chrom_sizes_param) {
-        return []
+        error "params.chrom_sizes must be set when params.run_homer_ucsc_bw = true."
     }
-    def cs_file = file(chrom_sizes_param)
-    return cs_file.exists() ? cs_file : []
+    return file(chrom_sizes_param, checkIfExists: true)
 }
 
 def resolvePairedFastq(pattern, samplesheet_map, suffixes = [], check_if_exists = true) {
