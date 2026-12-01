@@ -22,8 +22,11 @@ process BOWTIE2_ALIGN {
     def args = task.ext.args ?: "${params.bowtie2_args ?: '--very-sensitive -N 0 -X 500'}"
     prefix = task.ext.prefix ?: "${meta.id}"
     """
-    INDEX=\$(find -L ./ -name "*.rev.1.bt2*" | head -n 1 | sed -E 's/\\.rev\\.1\\.bt2l?\$//')
-    [ -z "\${INDEX}" ] && echo "Bowtie2 index files not found in staged work directory" >&2 && exit 1
+    INDEX="${index_meta.id}"
+    if [[ ! -e "\${INDEX}.rev.1.bt2" && ! -e "\${INDEX}.rev.1.bt2l" ]]; then
+        echo "ERROR: Bowtie2 index '\${INDEX}' not found in staged work directory" >&2
+        exit 1
+    fi
 
     bowtie2 -q \\
         ${args} \\

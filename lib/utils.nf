@@ -76,14 +76,41 @@ def buildMeta(sample_id, samplesheet_map) {
 }
 
 def resolveBowtie2Index(index_param) {
-    def bt2_files = files("${index_param}*.bt2*")
-
-    if (!bt2_files) {
-        error "No Bowtie2 index files found for prefix: ${index_param}"
+    if (!index_param) {
+        error "params.bowtie2_index must be set when params.run_bowtie2_align = true."
     }
 
+    def idx_path = file(index_param)
+    def prefix_path
+
+    if (idx_path.isDirectory()) {
+        def rev_files = files("${idx_path}/*.rev.1.bt2*")
+        if (!rev_files) {
+            error "No Bowtie2 index files (*.rev.1.bt2 / *.rev.1.bt2l) found in directory: ${index_param}"
+        }
+        if (rev_files.size() > 1) {
+            def prefixes = rev_files.collect { f -> f.name.replaceFirst(/\.rev\.1\.bt2l?$/, '') }.sort()
+            error "Multiple Bowtie2 indexes found in directory '${index_param}': ${prefixes.join(', ')}. Specify the full index prefix instead (e.g. '${idx_path}/${prefixes[0]}')."
+        }
+        def prefix_name = rev_files[0].name.replaceFirst(/\.rev\.1\.bt2l?$/, '')
+        prefix_path = "${idx_path}/${prefix_name}"
+    } else {
+        prefix_path = index_param.toString().replaceFirst(/\.$/, '')
+    }
+
+    def bt2_files = files("${prefix_path}.*.bt2*")
+    if (!bt2_files) {
+        error "No Bowtie2 index files found for prefix: ${prefix_path} (expected ${prefix_path}.*.bt2 or .bt2l)"
+    }
+
+    def rev_matches = bt2_files.findAll { f -> f.name ==~ /.*\.rev\.1\.bt2l?$/ }
+    if (rev_matches.size() != 1) {
+        error "Expected exactly 1 Bowtie2 index for prefix '${prefix_path}', found ${rev_matches.size()}: ${rev_matches*.name.join(', ')}"
+    }
+
+    def resolved_prefix = rev_matches[0].name.replaceFirst(/\.rev\.1\.bt2l?$/, '')
     return [
-        [ id: file(index_param).name ],
+        [ id: resolved_prefix ],
         bt2_files
     ]
 }
