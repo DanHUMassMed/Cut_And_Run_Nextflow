@@ -29,6 +29,10 @@ process BOWTIE2_ALIGN {
     fi
 
     bowtie2 -q \\
+        --rg-id "${prefix}" \\
+        --rg "SM:${prefix}" \\
+        --rg "LB:${prefix}" \\
+        --rg "PL:ILLUMINA" \\
         ${args} \\
         -p ${task.cpus} \\
         -x "\${INDEX}" \\
