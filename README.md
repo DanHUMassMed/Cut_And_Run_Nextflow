@@ -178,8 +178,11 @@ params {
 Use `run.sh` (or call `nextflow` directly with `-c config/experiment.config`):
 
 ```bash
-# Run on HPC with default Singularity + LSF settings
+# Run on HPC with default Singularity + LSF settings (uses -resume by default)
 ./run.sh
+
+# Force a clean run without -resume
+./run.sh --fresh
 
 # Or invoke Nextflow directly
 nextflow -c config/experiment.config run /path/to/Cut_And_Run_Nextflow -resume
