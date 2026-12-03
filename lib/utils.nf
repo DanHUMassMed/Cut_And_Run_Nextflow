@@ -148,3 +148,142 @@ def resolveBamBai(pattern, samplesheet_map, suffixes = ['.bam'], check_if_exists
             [ buildMeta(sample_id, samplesheet_map), bam, bai ]
         }
 }
+
+def runGitCommand(project_dir, List<String> git_args) {
+    try {
+        def cmd = ['git', '-C', project_dir.toString()] + git_args
+        def pb = new ProcessBuilder(cmd)
+        pb.redirectErrorStream(false)
+        def proc = pb.start()
+        def stdout = proc.inputStream.getText('UTF-8').trim()
+        proc.errorStream.getText('UTF-8')
+        def exit_code = proc.waitFor()
+        return (exit_code == 0 && stdout) ? stdout : null
+    } catch (Exception _ignored) {
+        return null
+    }
+}
+
+def resolvePipelineVersion(project_dir, manifest_version) {
+    def git_tag          = runGitCommand(project_dir, ['describe', '--tags', '--exact-match'])
+    def git_describe     = runGitCommand(project_dir, ['describe', '--tags', '--always', '--dirty'])
+    def git_commit       = runGitCommand(project_dir, ['rev-parse', 'HEAD'])
+    def git_short_commit = runGitCommand(project_dir, ['rev-parse', '--short', 'HEAD'])
+    def git_branch       = runGitCommand(project_dir, ['rev-parse', '--abbrev-ref', 'HEAD'])
+    def git_status       = runGitCommand(project_dir, ['status', '--porcelain'])
+    def git_dirty        = git_status != null && !git_status.isEmpty()
+
+    def resolved_manifest = manifest_version ?: 'unknown'
+    def display_version   = git_tag ?: (git_describe ?: resolved_manifest)
+
+    return [
+        manifest_version : resolved_manifest,
+        git_tag          : git_tag,
+        git_describe     : git_describe,
+        git_commit       : git_commit,
+        git_short_commit : git_short_commit,
+        git_branch       : git_branch,
+        git_dirty        : git_dirty,
+        display_version  : display_version
+    ]
+}
+
+def sha256File(file_path) {
+    if (!file_path) {
+        return null
+    }
+    try {
+        def f = file(file_path)
+        if (!f.exists() || f.isDirectory()) {
+            return null
+        }
+        def digest = java.security.MessageDigest.getInstance('SHA-256')
+        digest.update(f.bytes)
+        return digest.digest().collect { b -> String.format('%02x', b) }.join('')
+    } catch (Exception _ignored) {
+        return null
+    }
+}
+
+def yamlQuote(val) {
+    if (val == null) {
+        return 'null'
+    }
+    def s = val.toString().replace('\\', '\\\\').replace('"', '\\"')
+    return "\"${s}\""
+}
+
+def sanitizeForJson(obj) {
+    if (obj instanceof Map) {
+        def out = [:]
+        obj.keySet().sort().each { k ->
+            out[k.toString()] = sanitizeForJson(obj[k])
+        }
+        return out
+    }
+    if (obj instanceof Collection) {
+        return obj.collect { item -> sanitizeForJson(item) }
+    }
+    if (obj instanceof Number || obj instanceof Boolean || obj == null) {
+        return obj
+    }
+    return obj.toString()
+}
+
+def writePipelineProvenance(outdir, suffix, version_info, workflow_obj, params_map) {
+    def info_dir = new File("${outdir}/pipeline_info")
+    info_dir.mkdirs()
+
+    def tracked_files = [
+        samplesheet          : params_map.samplesheet,
+        chrom_sizes          : params_map.chrom_sizes,
+        trimmomatic_adapters : params_map.trimmomatic_adapters,
+        multiqc_config       : params_map.multiqc_config
+    ]
+
+    def checksum_lines = []
+    tracked_files.each { label, path_val ->
+        def hash = sha256File(path_val)
+        checksum_lines << "  ${label}:"
+        checksum_lines << "    path: ${yamlQuote(path_val)}"
+        checksum_lines << "    sha256: ${yamlQuote(hash)}"
+    }
+
+    def provenance_yaml = """\
+pipeline:
+  name: ${yamlQuote(workflow_obj.manifest.name)}
+  manifest_version: ${yamlQuote(version_info.manifest_version)}
+  git_tag: ${yamlQuote(version_info.git_tag)}
+  git_describe: ${yamlQuote(version_info.git_describe)}
+  git_commit: ${yamlQuote(version_info.git_commit)}
+  git_branch: ${yamlQuote(version_info.git_branch)}
+  git_dirty: ${version_info.git_dirty}
+execution:
+  run_name: ${yamlQuote(workflow_obj.runName)}
+  session_id: ${yamlQuote(workflow_obj.sessionId)}
+  nextflow_version: ${yamlQuote(workflow_obj.nextflow.version)}
+  nextflow_build: ${yamlQuote(workflow_obj.nextflow.build)}
+  profile: ${yamlQuote(workflow_obj.profile)}
+  container_engine: ${yamlQuote(workflow_obj.containerEngine)}
+  launch_dir: ${yamlQuote(workflow_obj.launchDir)}
+  project_dir: ${yamlQuote(workflow_obj.projectDir)}
+  work_dir: ${yamlQuote(workflow_obj.workDir)}
+  command_line: ${yamlQuote(workflow_obj.commandLine)}
+  started_at: ${yamlQuote(workflow_obj.start)}
+input_checksums_sha256:
+${checksum_lines.join('\n')}
+"""
+
+    new File(info_dir, "pipeline_version_${suffix}.yml").setText(provenance_yaml, 'UTF-8')
+
+    def safe_params = sanitizeForJson(params_map)
+    def params_json = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(safe_params)) + '\n'
+    new File(info_dir, "params_${suffix}.json").setText(params_json, 'UTF-8')
+
+    if (params_map.samplesheet) {
+        def src_sheet = file(params_map.samplesheet)
+        if (src_sheet.exists() && !src_sheet.isDirectory()) {
+            new File(info_dir, "samplesheet_${suffix}.csv").setText(src_sheet.text, 'UTF-8')
+        }
+    }
+}

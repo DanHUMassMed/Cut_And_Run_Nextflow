@@ -13,6 +13,8 @@ include {
     resolvePairedFastq;
     resolveInputFiles;
     resolveBamBai;
+    resolvePipelineVersion;
+    writePipelineProvenance;
 } from './lib/utils'
 
 /*
@@ -51,11 +53,16 @@ workflow {
 
     def input_fastq_glob         = params.input_fastq ?: "${params.fastq_dir}/*_R{1,2}_*.f*q.gz"
     def input_trimmed_fastq_glob = params.input_trimmed_fastq ?: "${params.outdir}/01_trim/*_R{1,2}*_paired.fq.gz"
+    def pipeline_version_info    = resolvePipelineVersion(workflow.projectDir, workflow.manifest.version)
+    def version_display          = pipeline_version_info.git_short_commit
+        ? "${pipeline_version_info.display_version} (${pipeline_version_info.git_short_commit})"
+        : pipeline_version_info.display_version
 
     log.info """\
     ========================================================================
      C U T & R U N   U P S T R E A M   B A S E   P I P E L I N E
     ========================================================================
+     pipeline_version           : ${version_display}
      experiment                 : ${params.experiment}
      fastq_dir                  : ${params.fastq_dir}
      input_fastq                : ${input_fastq_glob}
@@ -88,6 +95,20 @@ workflow {
     // Load and validate required sample metadata from samplesheet.csv
     //
     def samplesheet_map = loadSamplesheetMap(params.samplesheet)
+
+    if (pipeline_version_info.git_dirty) {
+        log.warn "Pipeline repository has uncommitted changes (${pipeline_version_info.git_describe}). Tag a clean release for full reproducibility."
+    } else if (!pipeline_version_info.git_tag && pipeline_version_info.git_commit) {
+        log.warn "Pipeline repository is not checked out on an exact git tag (${pipeline_version_info.git_describe})."
+    }
+
+    writePipelineProvenance(
+        params.outdir,
+        params.trace_report_suffix,
+        pipeline_version_info,
+        workflow,
+        params
+    )
 
     //
     // Resolve reference files for alignment and BigWig conversion
@@ -136,7 +157,8 @@ workflow {
         ch_existing_dedup_metrics,
         ch_existing_bam_stats,
         ch_bowtie2_index,
-        ch_chrom_sizes
+        ch_chrom_sizes,
+        pipeline_version_info
     )
 
     workflow.onComplete = {

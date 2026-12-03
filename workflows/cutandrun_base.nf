@@ -40,8 +40,19 @@ workflow CUTANDRUN_BASE {
     ch_existing_bam_stats          // channel: path(stats)
     ch_bowtie2_index               // value:   [ val(meta2), path(index_files) ]
     ch_chrom_sizes                 // value:   path(chrom_sizes)
+    pipeline_version_info          // val:     map of pipeline version / git metadata
 
     main:
+
+    def ch_upstream_versions = channel.empty()
+
+    def workflow_ver_str = pipeline_version_info.git_short_commit && !pipeline_version_info.display_version.contains(pipeline_version_info.git_short_commit)
+        ? "${pipeline_version_info.display_version} (${pipeline_version_info.git_short_commit})"
+        : pipeline_version_info.display_version
+    def workflow_version_yml = """\
+Workflow:
+  ${workflow.manifest.name}: ${workflow_ver_str}
+  Nextflow: ${workflow.nextflow.version}"""
 
     //
     // Step 00: Raw Read QC (FastQC + MultiQC on incoming raw FASTQ pairs)
@@ -52,8 +63,9 @@ workflow CUTANDRUN_BASE {
 
     if (params.run_raw_fastqc) {
         FASTQC_RAW(ch_raw_reads)
-        ch_raw_fastqc_html = FASTQC_RAW.out.html
-        ch_raw_fastqc_zip  = FASTQC_RAW.out.zip
+        ch_raw_fastqc_html   = FASTQC_RAW.out.html
+        ch_raw_fastqc_zip    = FASTQC_RAW.out.zip
+        ch_upstream_versions = ch_upstream_versions.mix(FASTQC_RAW.out.versions_fastqc)
 
         def ch_raw_multiqc_in = ch_raw_fastqc_zip
             .map { _meta, zips -> zips }
@@ -76,8 +88,9 @@ workflow CUTANDRUN_BASE {
             ch_raw_reads,
             file(params.trimmomatic_adapters, checkIfExists: true)
         )
-        ch_trimmed_reads   = TRIMMOMATIC.out.paired_reads
-        ch_trimmomatic_log = TRIMMOMATIC.out.log
+        ch_trimmed_reads     = TRIMMOMATIC.out.paired_reads
+        ch_trimmomatic_log   = TRIMMOMATIC.out.log
+        ch_upstream_versions = ch_upstream_versions.mix(TRIMMOMATIC.out.versions_trimmomatic)
     }
 
     //
@@ -91,6 +104,7 @@ workflow CUTANDRUN_BASE {
         FASTQC_TRIMMED(ch_trimmed_reads)
         ch_trimmed_fastqc_html = FASTQC_TRIMMED.out.html
         ch_trimmed_fastqc_zip  = FASTQC_TRIMMED.out.zip
+        ch_upstream_versions   = ch_upstream_versions.mix(FASTQC_TRIMMED.out.versions_fastqc)
 
         def ch_trimmed_multiqc_in = ch_trimmed_fastqc_zip
             .map { _meta, zips -> zips }
@@ -113,8 +127,12 @@ workflow CUTANDRUN_BASE {
             ch_trimmed_reads,
             ch_bowtie2_index
         )
-        ch_align_bam   = BOWTIE2_ALIGN.out.bam
-        ch_bowtie2_log = BOWTIE2_ALIGN.out.log
+        ch_align_bam         = BOWTIE2_ALIGN.out.bam
+        ch_bowtie2_log       = BOWTIE2_ALIGN.out.log
+        ch_upstream_versions = ch_upstream_versions.mix(
+            BOWTIE2_ALIGN.out.versions_bowtie2,
+            BOWTIE2_ALIGN.out.versions_samtools
+        )
     }
 
     //
@@ -125,8 +143,9 @@ workflow CUTANDRUN_BASE {
 
     if (params.run_picard_dedup) {
         PICARD_DEDUP(ch_align_bam)
-        ch_dedup_bam     = PICARD_DEDUP.out.bam
-        ch_dedup_metrics = PICARD_DEDUP.out.metrics
+        ch_dedup_bam         = PICARD_DEDUP.out.bam
+        ch_dedup_metrics     = PICARD_DEDUP.out.metrics
+        ch_upstream_versions = ch_upstream_versions.mix(PICARD_DEDUP.out.versions_picard)
     }
 
     //
@@ -137,8 +156,9 @@ workflow CUTANDRUN_BASE {
 
     if (params.run_mapq_filter) {
         SAMTOOLS_MAPQ_FILTER(ch_dedup_bam)
-        ch_mapq_bam_bai = SAMTOOLS_MAPQ_FILTER.out.bam_bai
-        ch_mapq_bam     = SAMTOOLS_MAPQ_FILTER.out.bam
+        ch_mapq_bam_bai      = SAMTOOLS_MAPQ_FILTER.out.bam_bai
+        ch_mapq_bam          = SAMTOOLS_MAPQ_FILTER.out.bam
+        ch_upstream_versions = ch_upstream_versions.mix(SAMTOOLS_MAPQ_FILTER.out.versions_samtools)
     }
 
     //
@@ -148,7 +168,8 @@ workflow CUTANDRUN_BASE {
 
     if (params.run_deeptools_bam_bw) {
         DEEPTOOLS_BAM_BW(ch_mapq_bam_bai)
-        ch_rpkm_bw = DEEPTOOLS_BAM_BW.out.bigwig
+        ch_rpkm_bw           = DEEPTOOLS_BAM_BW.out.bigwig
+        ch_upstream_versions = ch_upstream_versions.mix(DEEPTOOLS_BAM_BW.out.versions_deeptools)
     }
 
     //
@@ -160,9 +181,10 @@ workflow CUTANDRUN_BASE {
 
     if (params.run_bam_stats) {
         SAMTOOLS_BAM_STATS(ch_mapq_bam_bai)
-        ch_bam_flagstat = SAMTOOLS_BAM_STATS.out.flagstat
-        ch_bam_idxstats = SAMTOOLS_BAM_STATS.out.idxstats
-        ch_bam_stats    = SAMTOOLS_BAM_STATS.out.stats
+        ch_bam_flagstat      = SAMTOOLS_BAM_STATS.out.flagstat
+        ch_bam_idxstats      = SAMTOOLS_BAM_STATS.out.idxstats
+        ch_bam_stats         = SAMTOOLS_BAM_STATS.out.stats
+        ch_upstream_versions = ch_upstream_versions.mix(SAMTOOLS_BAM_STATS.out.versions_samtools)
     }
 
     //
@@ -172,7 +194,8 @@ workflow CUTANDRUN_BASE {
 
     if (params.run_homer_tag_dir) {
         HOMER_TAG_DIR(ch_mapq_bam)
-        ch_tagdir = HOMER_TAG_DIR.out.tagdir
+        ch_tagdir            = HOMER_TAG_DIR.out.tagdir
+        ch_upstream_versions = ch_upstream_versions.mix(HOMER_TAG_DIR.out.versions_homer)
     }
 
     //
@@ -186,8 +209,12 @@ workflow CUTANDRUN_BASE {
             ch_tagdir,
             ch_chrom_sizes
         )
-        ch_ucsc_bw  = HOMER_UCSC_BW.out.bigwig
-        ch_bedgraph = HOMER_UCSC_BW.out.bedgraph
+        ch_ucsc_bw           = HOMER_UCSC_BW.out.bigwig
+        ch_bedgraph          = HOMER_UCSC_BW.out.bedgraph
+        ch_upstream_versions = ch_upstream_versions.mix(
+            HOMER_UCSC_BW.out.versions_homer,
+            HOMER_UCSC_BW.out.versions_ucsc
+        )
     }
 
     //
@@ -222,7 +249,24 @@ workflow CUTANDRUN_BASE {
                 .map { _meta, stat_file -> stat_file }
             : ch_existing_bam_stats
 
-        def ch_multiqc_all_in = ch_mqc_raw_fastqc
+        def ch_mqc_versions = ch_upstream_versions
+            .distinct()
+            .map { process, tool, version ->
+                [ process[process.lastIndexOf(':') + 1..-1], "  ${tool}: ${version}" ]
+            }
+            .groupTuple(by: 0)
+            .map { process, tool_versions ->
+                tool_versions.unique().sort()
+                "${process}:\n${tool_versions.join('\n')}"
+            }
+            .mix(channel.of(workflow_version_yml))
+            .collectFile(
+                name: 'software_mqc_versions.yml',
+                sort: true,
+                newLine: true
+            )
+
+        def ch_mqc_qc_files = ch_mqc_raw_fastqc
             .mix(
                 ch_mqc_trimmomatic,
                 ch_mqc_trimmed_fastqc,
@@ -233,7 +277,11 @@ workflow CUTANDRUN_BASE {
             .flatten()
             .collect()
             .ifEmpty { error("params.run_multiqc_all = true, but no QC input files were produced or found in ${params.outdir}.") }
-            .map { files -> [ [ id: 'multiqc_all_report' ], files ] }
+
+        def ch_multiqc_all_in = ch_mqc_qc_files
+            .map { files -> [ files ] }
+            .combine(ch_mqc_versions)
+            .map { files, versions_file -> [ [ id: 'multiqc_all_report' ], files + [ versions_file ] ] }
 
         def ch_multiqc_config = params.multiqc_config
             ? file(params.multiqc_config, checkIfExists: true)
@@ -264,7 +312,10 @@ workflow CUTANDRUN_BASE {
         }
 
     def ch_collated_versions = topic_versions_string
-        .mix(topic_versions.versions_file.map { version_file -> version_file.text })
+        .mix(
+            topic_versions.versions_file.map { version_file -> version_file.text },
+            channel.of(workflow_version_yml)
+        )
         .collectFile(
             storeDir: "${params.outdir}/pipeline_info",
             name: 'software_mqc_versions.yml',

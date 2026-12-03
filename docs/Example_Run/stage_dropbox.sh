@@ -15,7 +15,7 @@
 #   - 06_bam_stats/           (*.flagstat, *.idxstats, *.stats)
 #   - 07_homer/               (tag_dir/<sample>/ & ucsc_bw/*.bw, *.ucsc.bedGraph.gz)
 #   - 08_deeptools/bw/        (*.bw deepTools normalized BigWig tracks)
-#   - pipeline_info/          (Nextflow report, timeline, trace, DAG, versions)
+#   - pipeline_info/          (Nextflow report, timeline, trace, DAG, version/provenance, params & samplesheet snapshots)
 #
 # Skipped (large intermediate or redundant files):
 #   - 01_trim/*.fq.gz         (trimmed FASTQs)
@@ -130,8 +130,8 @@ sync_dir "05_mapq_filter" "indexed MAPQ-filtered BAMs" \
 sync_dir "08_deeptools/bw" "deepTools BigWigs" \
     --include "*.bw"
 
-# 7. Pipeline execution telemetry & software versions
-sync_dir "pipeline_info" "Nextflow reports & software versions"
+# 7. Pipeline execution telemetry, version provenance, params/samplesheet snapshots, & software versions
+sync_dir "pipeline_info" "Nextflow reports, version provenance & software versions"
 
 echo "========================================================================"
 echo " Dropbox staging complete: ${REMOTE_DIR}"

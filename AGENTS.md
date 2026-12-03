@@ -49,6 +49,7 @@ Load specialized procedures on demand rather than duplicating them here:
 | Nextflow best-practices & bioinformatics audit | `seqera-cli-agent` (`seqera ai --headless "..."`) |
 | Building / updating containers & `environment.yml` | `wave-container-freeze` (`.agents/skills/wave-container-freeze`) |
 | Adding or refactoring a DSL2 module | `add-nextflow-module` (`.agents/skills/add-nextflow-module`) |
+| Cutting a SemVer release tag | `tag-release` (`.agents/skills/tag-release`) |
 | Multi-file feature / refactor planning | `spec-driven-development` (or `/plan`) |
 | Pre-merge code review | `code-review-and-quality` / `code-reviewer` subagent |
 | Root-cause debugging | `debugging-and-error-recovery` |
