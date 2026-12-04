@@ -116,9 +116,20 @@ def resolveBowtie2Index(index_param) {
 }
 def resolveChromSizes(chrom_sizes_param) {
     if (!chrom_sizes_param) {
-        error "params.chrom_sizes must be set when params.run_homer_ucsc_bw = true."
+        error "params.chrom_sizes must be set when params.run_homer_ucsc_bw = true or params.run_bedtools_fragments = true."
     }
     return file(chrom_sizes_param, checkIfExists: true)
+}
+
+def resolveOptionalBed(bed_param, param_name) {
+    if (!bed_param) {
+        return []
+    }
+    def bed_file = file(bed_param, checkIfExists: true)
+    if (bed_file.isDirectory()) {
+        error "${param_name} must be a BED file, not a directory: ${bed_param}"
+    }
+    return bed_file
 }
 
 def resolvePairedFastq(pattern, samplesheet_map, suffixes = [], check_if_exists = true) {
@@ -237,6 +248,9 @@ def writePipelineProvenance(outdir, suffix, version_info, workflow_obj, params_m
     def tracked_files = [
         samplesheet          : params_map.samplesheet,
         chrom_sizes          : params_map.chrom_sizes,
+        canonical_chrom_bed  : params_map.canonical_chrom_bed,
+        blacklist_bed        : params_map.blacklist_bed,
+        ta_repeats_bed       : params_map.ta_repeats_bed,
         trimmomatic_adapters : params_map.trimmomatic_adapters,
         multiqc_config       : params_map.multiqc_config
     ]

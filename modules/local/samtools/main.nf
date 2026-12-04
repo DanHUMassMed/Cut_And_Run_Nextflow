@@ -9,6 +9,9 @@ process SAMTOOLS_MAPQ_FILTER {
 
     input:
     tuple val(meta), path(bam)
+    path canonical_bed, stageAs: 'canonical_bed/*'
+    path blacklist_bed, stageAs: 'blacklist_bed/*'
+    path ta_repeats_bed, stageAs: 'ta_repeats_bed/*'
 
     output:
     tuple val(meta), path("${prefix}_mapqfilter.bam")                                         , emit: bam
@@ -19,8 +22,11 @@ process SAMTOOLS_MAPQ_FILTER {
     script:
     def args = task.ext.args ?: ''
     prefix = task.ext.prefix ?: "${meta.id}"
+    def canonical_opt   = canonical_bed  ? " -L \"${canonical_bed}\"" : ''
+    def blacklist_pipe  = blacklist_bed  ? " \\\n        | samtools view -@ ${task.cpus} -u -L \"${blacklist_bed}\" -U - -o /dev/null -" : ''
+    def ta_repeats_pipe = ta_repeats_bed ? " \\\n        | samtools view -@ ${task.cpus} -u -L \"${ta_repeats_bed}\" -U - -o /dev/null -" : ''
     """
-    samtools view -@ ${task.cpus} -u ${args} "${bam}" \\
+    samtools view -@ ${task.cpus} -u ${args}${canonical_opt} "${bam}"${blacklist_pipe}${ta_repeats_pipe} \\
         | samtools sort -n -@ ${task.cpus} -u - \\
         | samtools fixmate -@ ${task.cpus} -u - - \\
         | samtools view -@ ${task.cpus} -u -f 2 - \\

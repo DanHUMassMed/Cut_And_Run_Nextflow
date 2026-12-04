@@ -8,6 +8,7 @@ extra_fn_clean_exts:
   - "_bowtie2"
   - "_trimmomatic"
   - "_dup"
+  - "_insert_size_metrics"
   - "_paired"
 
 module_order:

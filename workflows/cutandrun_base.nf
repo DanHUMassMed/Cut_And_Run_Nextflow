@@ -11,11 +11,13 @@ include { MULTIQC as MULTIQC_TRIMMED } from '../modules/local/multiqc/main'
 include { BOWTIE2_ALIGN              } from '../modules/local/bowtie2/main'
 include { PICARD_DEDUP               } from '../modules/local/picard/main'
 include { SAMTOOLS_MAPQ_FILTER       } from '../modules/local/samtools/main'
-include { DEEPTOOLS_BAM_BW           } from '../modules/local/deeptools/main'
-include { SAMTOOLS_BAM_STATS         } from '../modules/local/samtools/stats/main'
-include { HOMER_TAG_DIR              } from '../modules/local/homer/tag_dir/main'
-include { HOMER_UCSC_BW              } from '../modules/local/homer/ucsc_bw/main'
-include { MULTIQC as MULTIQC_ALL     } from '../modules/local/multiqc/main'
+include { DEEPTOOLS_BAM_BW                } from '../modules/local/deeptools/main'
+include { SAMTOOLS_BAM_STATS              } from '../modules/local/samtools/stats/main'
+include { PICARD_COLLECTINSERTSIZEMETRICS } from '../modules/local/picard/collectinsertsizemetrics/main'
+include { HOMER_TAG_DIR                   } from '../modules/local/homer/tag_dir/main'
+include { HOMER_UCSC_BW               } from '../modules/local/homer/ucsc_bw/main'
+include { BEDTOOLS_FRAGMENTS_BEDGRAPH } from '../modules/local/bedtools/fragments_bedgraph/main'
+include { MULTIQC as MULTIQC_ALL      } from '../modules/local/multiqc/main'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -36,10 +38,14 @@ workflow CUTANDRUN_BASE {
     ch_existing_trimmomatic_log    // channel: path(log)
     ch_existing_trimmed_fastqc_zip // channel: path(zip)
     ch_existing_bowtie2_log        // channel: path(log)
-    ch_existing_dedup_metrics      // channel: path(txt)
-    ch_existing_bam_stats          // channel: path(stats)
-    ch_bowtie2_index               // value:   [ val(meta2), path(index_files) ]
+    ch_existing_dedup_metrics       // channel: path(txt)
+    ch_existing_bam_stats           // channel: path(stats)
+    ch_existing_insert_size_metrics // channel: path(txt)
+    ch_bowtie2_index                // value:   [ val(meta2), path(index_files) ]
     ch_chrom_sizes                 // value:   path(chrom_sizes)
+    ch_canonical_chrom_bed         // value:   optional path(canonical_chrom_bed) or []
+    ch_blacklist_bed               // value:   optional path(blacklist_bed) or []
+    ch_ta_repeats_bed              // value:   optional path(ta_repeats_bed) or []
     pipeline_version_info          // val:     map of pipeline version / git metadata
 
     main:
@@ -155,7 +161,12 @@ Workflow:
     def ch_mapq_bam     = ch_existing_mapq_bam_bai.map { meta, bam, _bai -> [ meta, bam ] }
 
     if (params.run_mapq_filter) {
-        SAMTOOLS_MAPQ_FILTER(ch_dedup_bam)
+        SAMTOOLS_MAPQ_FILTER(
+            ch_dedup_bam,
+            ch_canonical_chrom_bed,
+            ch_blacklist_bed,
+            ch_ta_repeats_bed
+        )
         ch_mapq_bam_bai      = SAMTOOLS_MAPQ_FILTER.out.bam_bai
         ch_mapq_bam          = SAMTOOLS_MAPQ_FILTER.out.bam
         ch_upstream_versions = ch_upstream_versions.mix(SAMTOOLS_MAPQ_FILTER.out.versions_samtools)
@@ -188,6 +199,21 @@ Workflow:
     }
 
     //
+    // Step 06c: Picard Insert Size Distribution Metrics & Histogram (from MAPQ-filtered BAM)
+    //
+    def ch_insert_size_metrics   = channel.empty()
+    def ch_insert_size_histogram = channel.empty()
+    def ch_insert_size_log       = channel.empty()
+
+    if (params.run_picard_insert_size) {
+        PICARD_COLLECTINSERTSIZEMETRICS(ch_mapq_bam)
+        ch_insert_size_metrics   = PICARD_COLLECTINSERTSIZEMETRICS.out.metrics
+        ch_insert_size_histogram = PICARD_COLLECTINSERTSIZEMETRICS.out.histogram
+        ch_insert_size_log       = PICARD_COLLECTINSERTSIZEMETRICS.out.log
+        ch_upstream_versions     = ch_upstream_versions.mix(PICARD_COLLECTINSERTSIZEMETRICS.out.versions_picard)
+    }
+
+    //
     // Step 07: HOMER Tag Directory (directly from BAM)
     //
     def ch_tagdir = channel.empty()
@@ -214,6 +240,25 @@ Workflow:
         ch_upstream_versions = ch_upstream_versions.mix(
             HOMER_UCSC_BW.out.versions_homer,
             HOMER_UCSC_BW.out.versions_ucsc
+        )
+    }
+
+    //
+    // Step 08b: BEDTools Paired-End Fragment BED & SEACR-Ready Raw bedGraph
+    //
+    def ch_fragments_bed      = channel.empty()
+    def ch_fragments_bedgraph = channel.empty()
+
+    if (params.run_bedtools_fragments) {
+        BEDTOOLS_FRAGMENTS_BEDGRAPH(
+            ch_mapq_bam,
+            ch_chrom_sizes
+        )
+        ch_fragments_bed      = BEDTOOLS_FRAGMENTS_BEDGRAPH.out.fragments_bed
+        ch_fragments_bedgraph = BEDTOOLS_FRAGMENTS_BEDGRAPH.out.bedgraph
+        ch_upstream_versions  = ch_upstream_versions.mix(
+            BEDTOOLS_FRAGMENTS_BEDGRAPH.out.versions_bedtools,
+            BEDTOOLS_FRAGMENTS_BEDGRAPH.out.versions_samtools
         )
     }
 
@@ -249,6 +294,10 @@ Workflow:
                 .map { _meta, stat_file -> stat_file }
             : ch_existing_bam_stats
 
+        def ch_mqc_insert_size = params.run_picard_insert_size
+            ? ch_insert_size_metrics.map { _meta, txt -> txt }
+            : ch_existing_insert_size_metrics
+
         def ch_mqc_versions = ch_upstream_versions
             .distinct()
             .map { process, tool, version ->
@@ -272,7 +321,8 @@ Workflow:
                 ch_mqc_trimmed_fastqc,
                 ch_mqc_bowtie2,
                 ch_mqc_picard,
-                ch_mqc_samtools
+                ch_mqc_samtools,
+                ch_mqc_insert_size
             )
             .flatten()
             .collect()
@@ -337,12 +387,17 @@ Workflow:
     mapq_bam            = ch_mapq_bam
     mapq_bam_bai        = ch_mapq_bam_bai
     rpkm_bw             = ch_rpkm_bw
-    bam_flagstat        = ch_bam_flagstat
-    bam_idxstats        = ch_bam_idxstats
-    bam_stats           = ch_bam_stats
+    bam_flagstat          = ch_bam_flagstat
+    bam_idxstats          = ch_bam_idxstats
+    bam_stats             = ch_bam_stats
+    insert_size_metrics   = ch_insert_size_metrics
+    insert_size_histogram = ch_insert_size_histogram
+    insert_size_log       = ch_insert_size_log
     tagdir              = ch_tagdir
     bedgraph            = ch_bedgraph
     ucsc_bw             = ch_ucsc_bw
+    fragments_bed       = ch_fragments_bed
+    fragments_bedgraph  = ch_fragments_bedgraph
     multiqc_all         = ch_multiqc_all
     versions            = ch_collated_versions
 }

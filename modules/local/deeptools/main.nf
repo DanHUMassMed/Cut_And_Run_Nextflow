@@ -18,12 +18,13 @@ process DEEPTOOLS_BAM_BW {
 
     output:
     tuple val(meta), path("${prefix}.bw"), emit: bigwig
-    tuple val("${task.process}"), val('deeptools'), eval('(bamCoverage --version 2>&1 || true) | sed "s/bamCoverage //g"'), emit: versions_deeptools, topic: versions
+    tuple val("${task.process}"), val('deeptools'), eval("(MPLCONFIGDIR=\${TMPDIR:-/tmp} bamCoverage --version 2>&1 || true) | sed -n 's/^bamCoverage //p' | head -n 1"), emit: versions_deeptools, topic: versions
 
     script:
     def args = task.ext.args ?: ''
     prefix = task.ext.prefix ?: "${meta.id}"
     """
+    export MPLCONFIGDIR="\${TMPDIR:-/tmp}"
     bamCoverage -b "${bam}" -p ${task.cpus} ${args} -o "${prefix}.bw"
     """
 

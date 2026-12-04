@@ -12,9 +12,10 @@
 #   - 03_align/               (*_bowtie2.log)
 #   - 04_dedup/               (*_dup.txt Picard duplication metrics)
 #   - 05_mapq_filter/         (*_mapqfilter.bam & *.bai — sorted, deduped, MAPQ-filtered)
-#   - 06_bam_stats/           (*.flagstat, *.idxstats, *.stats)
+#   - 06_bam_stats/           (*.flagstat, *.idxstats, *.stats, & picard_insert_size/*_insert_size_{metrics.txt,histogram.pdf,log})
 #   - 07_homer/               (tag_dir/<sample>/ & ucsc_bw/*.bw, *.ucsc.bedGraph.gz)
 #   - 08_deeptools/bw/        (*.bw deepTools normalized BigWig tracks)
+#   - 09_bedtools_fragments/  (*.fragments.bed & *.fragments.bedgraph for SEACR / fragment analysis)
 #   - pipeline_info/          (Nextflow report, timeline, trace, DAG, version/provenance, params & samplesheet snapshots)
 #
 # Skipped (large intermediate or redundant files):
@@ -114,11 +115,15 @@ sync_dir "02_multiqc" "MultiQC HTML reports" --include "/*.html"
 # 3. Picard duplication metrics (*_dup.txt for library complexity / QC)
 sync_dir "04_dedup" "Picard duplication metrics" --include "*_dup.txt"
 
-# 4. Samtools BAM alignment, chromosome, & insert-size stats
+# 4. Samtools BAM alignment, chromosome, & insert-size stats + Picard CollectInsertSizeMetrics
 sync_dir "06_bam_stats" "samtools flagstat/idxstats/stats" \
     --include "*.flagstat" \
     --include "*.idxstats" \
     --include "*.stats"
+sync_dir "06_bam_stats/picard_insert_size" "Picard CollectInsertSizeMetrics" \
+    --include "*_insert_size_metrics.txt" \
+    --include "*_insert_size_histogram.pdf" \
+    --include "*_insert_size.log"
 
 # 5. HOMER tag directories & UCSC bedGraph/BigWig tracks
 sync_dir "07_homer" "HOMER tag_dir/ and ucsc_bw/"
@@ -129,6 +134,11 @@ sync_dir "05_mapq_filter" "indexed MAPQ-filtered BAMs" \
     --include "*.bam.bai"
 sync_dir "08_deeptools/bw" "deepTools BigWigs" \
     --include "*.bw"
+
+# 6b. BEDTools paired-end fragment BEDs & SEACR-ready raw bedGraphs
+sync_dir "09_bedtools_fragments" "BEDTools fragment BEDs & SEACR bedGraphs" \
+    --include "*.fragments.bed" \
+    --include "*.fragments.bedgraph"
 
 # 7. Pipeline execution telemetry, version provenance, params/samplesheet snapshots, & software versions
 sync_dir "pipeline_info" "Nextflow reports, version provenance & software versions"

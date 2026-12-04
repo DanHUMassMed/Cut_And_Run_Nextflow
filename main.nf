@@ -10,6 +10,7 @@ include {
     loadSamplesheetMap;
     resolveBowtie2Index;
     resolveChromSizes;
+    resolveOptionalBed;
     resolvePairedFastq;
     resolveInputFiles;
     resolveBamBai;
@@ -38,8 +39,10 @@ workflow {
         params.run_mapq_filter,
         params.run_deeptools_bam_bw,
         params.run_bam_stats,
+        params.run_picard_insert_size,
         params.run_homer_tag_dir,
         params.run_homer_ucsc_bw,
+        params.run_bedtools_fragments,
         params.run_multiqc_all
     ].any()
 
@@ -70,6 +73,9 @@ workflow {
      samplesheet                : ${params.samplesheet}
      bowtie2_index              : ${params.bowtie2_index}
      chrom_sizes                : ${params.chrom_sizes}
+     canonical_chrom_bed        : ${params.canonical_chrom_bed ?: 'none'}
+     blacklist_bed              : ${params.blacklist_bed ?: 'none'}
+     ta_repeats_bed             : ${params.ta_repeats_bed ?: 'none'}
      ----------------------------------------------------------------------
      Active Step Toggles:
        fastqc_raw               : ${params.run_raw_fastqc}
@@ -80,8 +86,10 @@ workflow {
        samtools_mapq_filter     : ${params.run_mapq_filter}
        deeptools_bam_bw         : ${params.run_deeptools_bam_bw}
        bam_stats                : ${params.run_bam_stats}
+       picard_insert_size       : ${params.run_picard_insert_size}
        homer_tagdir             : ${params.run_homer_tag_dir}
        homer_ucsc_bw            : ${params.run_homer_ucsc_bw}
+       bedtools_fragments       : ${params.run_bedtools_fragments}
        multiqc_all              : ${params.run_multiqc_all}
     ========================================================================
     """.stripIndent()
@@ -111,10 +119,13 @@ workflow {
     )
 
     //
-    // Resolve reference files for alignment and BigWig conversion
+    // Resolve reference files for alignment, region filtering, and BigWig conversion
     //
     def ch_bowtie2_index       = params.run_bowtie2_align ? resolveBowtie2Index(params.bowtie2_index) : []
-    def ch_chrom_sizes         = params.run_homer_ucsc_bw ? resolveChromSizes(params.chrom_sizes) : []
+    def ch_chrom_sizes         = (params.run_homer_ucsc_bw || params.run_bedtools_fragments) ? resolveChromSizes(params.chrom_sizes) : []
+    def ch_canonical_chrom_bed = params.run_mapq_filter   ? resolveOptionalBed(params.canonical_chrom_bed, 'params.canonical_chrom_bed') : []
+    def ch_blacklist_bed       = params.run_mapq_filter   ? resolveOptionalBed(params.blacklist_bed, 'params.blacklist_bed') : []
+    def ch_ta_repeats_bed      = params.run_mapq_filter   ? resolveOptionalBed(params.ta_repeats_bed, 'params.ta_repeats_bed') : []
 
     //
     // Resolve required input and fallback channels (fail fast if an active step's inputs are missing)
@@ -123,7 +134,7 @@ workflow {
     def needs_existing_trimmed = (params.run_trimmed_fastqc || params.run_bowtie2_align) && !params.run_trimmomatic
     def needs_existing_align   = params.run_picard_dedup && !params.run_bowtie2_align
     def needs_existing_dedup   = params.run_mapq_filter && !params.run_picard_dedup
-    def needs_existing_mapq    = (params.run_deeptools_bam_bw || params.run_bam_stats || params.run_homer_tag_dir) && !params.run_mapq_filter
+    def needs_existing_mapq    = (params.run_deeptools_bam_bw || params.run_bam_stats || params.run_picard_insert_size || params.run_homer_tag_dir || params.run_bedtools_fragments) && !params.run_mapq_filter
 
     def ch_raw_reads             = needs_raw_reads        ? resolvePairedFastq(input_fastq_glob, samplesheet_map, [], true) : channel.empty()
     def ch_existing_trimmed      = needs_existing_trimmed ? resolvePairedFastq(input_trimmed_fastq_glob, samplesheet_map, ['.paired.trim', '_paired'], true) : channel.empty()
@@ -137,8 +148,9 @@ workflow {
     def ch_existing_trimmomatic_log    = (params.run_multiqc_all && !params.run_trimmomatic)    ? channel.fromPath("${params.outdir}/01_trim/*_trimmomatic.log") : channel.empty()
     def ch_existing_trimmed_fastqc_zip = (params.run_multiqc_all && !params.run_trimmed_fastqc) ? channel.fromPath("${params.outdir}/02_fastqc/trimmed/*.zip") : channel.empty()
     def ch_existing_bowtie2_log        = (params.run_multiqc_all && !params.run_bowtie2_align)  ? channel.fromPath("${params.outdir}/03_align/*_bowtie2.log") : channel.empty()
-    def ch_existing_dedup_metrics      = (params.run_multiqc_all && !params.run_picard_dedup)   ? channel.fromPath("${params.outdir}/04_dedup/*_dup.txt") : channel.empty()
-    def ch_existing_bam_stats          = (params.run_multiqc_all && !params.run_bam_stats)      ? channel.fromPath("${params.outdir}/06_bam_stats/*.{flagstat,idxstats,stats}") : channel.empty()
+    def ch_existing_dedup_metrics      = (params.run_multiqc_all && !params.run_picard_dedup)       ? channel.fromPath("${params.outdir}/04_dedup/*_dup.txt") : channel.empty()
+    def ch_existing_bam_stats          = (params.run_multiqc_all && !params.run_bam_stats)          ? channel.fromPath("${params.outdir}/06_bam_stats/*.{flagstat,idxstats,stats}") : channel.empty()
+    def ch_existing_insert_size_metrics = (params.run_multiqc_all && !params.run_picard_insert_size) ? channel.fromPath("${params.outdir}/06_bam_stats/picard_insert_size/*_insert_size_metrics.txt") : channel.empty()
 
     //
     // WORKFLOW: Run CUTANDRUN_BASE
@@ -156,8 +168,12 @@ workflow {
         ch_existing_bowtie2_log,
         ch_existing_dedup_metrics,
         ch_existing_bam_stats,
+        ch_existing_insert_size_metrics,
         ch_bowtie2_index,
         ch_chrom_sizes,
+        ch_canonical_chrom_bed,
+        ch_blacklist_bed,
+        ch_ta_repeats_bed,
         pipeline_version_info
     )
 

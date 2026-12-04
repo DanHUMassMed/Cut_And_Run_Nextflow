@@ -40,11 +40,13 @@ Designed for **UMass Chan HPC (IBM Spectrum LSF)** with containerized execution 
 | **02** | `FASTQC_TRIMMED` & `MULTIQC_TRIMMED` | FastQC (`0.12.1`), MultiQC (`1.35`) | `02_fastqc/trimmed`, `02_multiqc` | Post-trimming FASTQ quality control and MultiQC report (`multiqc_trimmed_report.html`) |
 | **03** | `BOWTIE2_ALIGN` | Bowtie2 (`2.5.4`), Samtools | `03_align` | Paired-end alignment piped directly into `samtools sort` (`*_align.sorted.bam`) |
 | **04** | `PICARD_DEDUP` | Picard (`3.5.0`) | `04_dedup` | Duplicate marking/removal (`MarkDuplicates`) on coordinate-sorted BAMs (`*_dedup.bam`, `*_dup.txt`) |
-| **05** | `SAMTOOLS_MAPQ_FILTER` | Samtools | `05_mapq_filter` | MAPQ filtering (`samtools view -b -q 10`) and BAM indexing (`*_mapqfilter.bam`, `*_mapqfilter.bam.bai`) |
+| **05** | `SAMTOOLS_MAPQ_FILTER` | Samtools | `05_mapq_filter` | MAPQ filtering (`samtools view -f 2 -q 10`), optional canonical-chromosome/blacklist/TA-repeat BED filtering, mate-pair repair (`fixmate`), and BAM indexing (`*_mapqfilter.bam`, `*_mapqfilter.bam.bai`) |
 | **06** | `DEEPTOOLS_BAM_BW` | deepTools (`3.5.5`) | `08_deeptools/bw` | Normalized BigWig signal track generation via `bamCoverage` (`*.bw`) |
 | **06b** | `SAMTOOLS_BAM_STATS` | Samtools | `06_bam_stats` | Alignment, chromosome, and insert-size statistics (`*.flagstat`, `*.idxstats`, `*.stats`) |
+| **06c** | `PICARD_COLLECTINSERTSIZEMETRICS` | Picard (`3.5.0`), R (`4.4.3`) | `06_bam_stats/picard_insert_size` | Paired-end insert size distribution metrics and histogram PDF (`*_insert_size_metrics.txt`, `*_insert_size_histogram.pdf`) |
 | **07** | `HOMER_TAG_DIR` | HOMER (`4.11`), Samtools | `07_homer/tag_dir` | HOMER tag directory creation (`makeTagDirectory`) directly from MAPQ-filtered BAMs |
 | **08** | `HOMER_UCSC_BW` | HOMER (`4.11`), UCSC `bedGraphToBigWig` (`482`) | `07_homer/ucsc_bw` | Normalized UCSC `.ucsc.bedGraph.gz` and coordinate-sorted `.bw` BigWig track generation |
+| **08b** | `BEDTOOLS_FRAGMENTS_BEDGRAPH` | BEDTools (`2.31.1`), Samtools (`1.25`) | `09_bedtools_fragments` | Paired-end fragment BED (`*.fragments.bed`) and raw 4-column `genomecov -bg` bedGraph (`*.fragments.bedgraph`) for SEACR peak calling |
 | **09** | `MULTIQC_ALL` | MultiQC (`1.35`) | `02_multiqc` | Unified QC report combining FastQC, Trimmomatic, Bowtie2, Picard, and Samtools (`multiqc_all_report.html`) |
 
 ---
@@ -62,10 +64,13 @@ flowchart TD
     S04 --> S05["Step 05: SAMTOOLS_MAPQ_FILTER<br/>(05_mapq_filter/*_mapqfilter.bam & .bai)"]
     S05 --> S06["Step 06: DEEPTOOLS_BAM_BW<br/>(08_deeptools/bw/*.bw)"]
     S05 --> S06b["Step 06b: SAMTOOLS_BAM_STATS<br/>(06_bam_stats/*.flagstat, .idxstats, .stats)"]
+    S05 --> S06c["Step 06c: PICARD_COLLECTINSERTSIZEMETRICS<br/>(06_bam_stats/picard_insert_size/*_insert_size_metrics.txt & .pdf)"]
     S05 --> S07["Step 07: HOMER_TAG_DIR<br/>(07_homer/tag_dir/&lt;sample&gt;/)"]
     S07 --> S08["Step 08: HOMER_UCSC_BW<br/>(07_homer/ucsc_bw/*.bw & *.ucsc.bedGraph.gz)"]
+    S05 --> S08b["Step 08b: BEDTOOLS_FRAGMENTS_BEDGRAPH<br/>(09_bedtools_fragments/*.fragments.bed & .bedgraph)"]
     CS[("chrom.sizes")] --> S08
-    S00 & S01 & S02 & S03 & S04 & S06b --> S09["Step 09: MULTIQC_ALL<br/>(02_multiqc/multiqc_all_report.html)"]
+    CS --> S08b
+    S00 & S01 & S02 & S03 & S04 & S06b & S06c --> S09["Step 09: MULTIQC_ALL<br/>(02_multiqc/multiqc_all_report.html)"]
 ```
 
 ---
@@ -104,12 +109,15 @@ Cut_And_Run_Nextflow/
 │       ├── trimmomatic/            # Step 01: Trimmomatic PE adapter trimming
 │       ├── bowtie2/                # Step 03: Bowtie2 alignment piped to samtools sort
 │       ├── picard/                 # Step 04: Picard 3.5.0 MarkDuplicates
+│       │   └── collectinsertsizemetrics/ # Step 06c: Picard 3.5.0 CollectInsertSizeMetrics + R histogram
 │       ├── samtools/               # Step 05: MAPQ filtering & BAM indexing
 │       │   └── stats/              # Step 06b: samtools flagstat, idxstats & stats
 │       ├── deeptools/              # Step 06: deepTools bamCoverage BigWig generation
-│       └── homer/
-│           ├── tag_dir/            # Step 07: HOMER makeTagDirectory
-│           └── ucsc_bw/            # Step 08: HOMER makeUCSCfile & UCSC bedGraphToBigWig
+│       ├── homer/
+│       │   ├── tag_dir/            # Step 07: HOMER makeTagDirectory
+│       │   └── ucsc_bw/            # Step 08: HOMER makeUCSCfile & UCSC bedGraphToBigWig
+│       └── bedtools/
+│           └── fragments_bedgraph/ # Step 08b: BEDTools PE fragment BED & SEACR raw bedGraph
 └── docs/
     └── Example_Run/                # Template experiment directory (run.sh, stage_dropbox.sh, config/)
 ```
@@ -219,8 +227,10 @@ All step toggles default to `false` in `nextflow.config` (and are enabled in [`d
 | `run_mapq_filter` | `false` | `run_picard_dedup` | `"${params.outdir}/04_dedup/*_dedup.bam"` |
 | `run_deeptools_bam_bw` | `false` | `run_mapq_filter` | `"${params.outdir}/05_mapq_filter/*_mapqfilter.bam"` (+ `.bai`) |
 | `run_bam_stats` | `false` | `run_mapq_filter` | `"${params.outdir}/05_mapq_filter/*_mapqfilter.bam"` (+ `.bai`) |
+| `run_picard_insert_size` | `false` | `run_mapq_filter` | `"${params.outdir}/05_mapq_filter/*_mapqfilter.bam"` (+ `.bai`) |
 | `run_homer_tag_dir` | `false` | `run_mapq_filter` | `"${params.outdir}/05_mapq_filter/*_mapqfilter.bam"` (+ `.bai`) |
 | `run_homer_ucsc_bw` | `false` | `run_homer_tag_dir` | *(None — requires `run_homer_tag_dir = true`)* |
+| `run_bedtools_fragments` | `false` | `run_mapq_filter` | `"${params.outdir}/05_mapq_filter/*_mapqfilter.bam"` (+ `.bai`) |
 | `run_multiqc_all` | `false` | Live QC steps | Existing QC files under `01_trim/`, `02_fastqc/`, `03_align/`, `04_dedup/`, `06_bam_stats/` |
 
 ### Reference & Tool Parameters
@@ -234,10 +244,15 @@ All step toggles default to `false` in `nextflow.config` (and are enabled in [`d
 | `bowtie2_args` | `"--very-sensitive -N 0 -X 500"` | Bowtie2 alignment flags |
 | `picard_validation_stringency` | `"LENIENT"` | Picard `MarkDuplicates` `--VALIDATION_STRINGENCY` setting |
 | `picard_remove_duplicates` | `true` | Picard `MarkDuplicates` `--REMOVE_DUPLICATES` boolean flag |
-| `mapq_threshold` | `10` | Minimum MAPQ score retained by `samtools view -b -q` |
+| `picard_insert_size_min_pct` | `0.5` | Picard `CollectInsertSizeMetrics` `--MINIMUM_PCT` threshold |
+| `mapq_threshold` | `10` | Minimum MAPQ score retained by `samtools view -f 2 -q` |
+| `canonical_chrom_bed` | `null` | Optional BED/BED.GZ file of canonical chromosomes to retain (`samtools view -L`) before mate-pair repair; bundled genomes available in `${projectDir}/assets/blacklist/` |
+| `blacklist_bed` | `null` | Optional BED/BED.GZ file of genomic blacklist regions to exclude (`samtools view -L ... -U -`) before mate-pair repair; bundled genomes available in `${projectDir}/assets/blacklist/` |
+| `ta_repeats_bed` | `null` | Optional BED/BED.GZ file of TA-repeat regions to exclude (`samtools view -L ... -U -`) before mate-pair repair; bundled genomes available in `${projectDir}/assets/blacklist/` |
 | `bamcoverage_norm` | `"RPKM"` | Normalization method passed to `bamCoverage --normalizeUsing` |
 | `bamcoverage_bin_size` | `10` | Bin size in bp passed to `bamCoverage --binSize` |
-| `chrom_sizes` | `"/share/data/umw_biocore/genome_data/c_elegans/ce11_ws245/ce11_ws245.chrom.sizes"` | Tab-delimited chromosome sizes file for `bedGraphToBigWig` |
+| `chrom_sizes` | `"/share/data/umw_biocore/genome_data/c_elegans/ce11_ws245/ce11_ws245.chrom.sizes"` | Tab-delimited chromosome sizes file for `bedGraphToBigWig` and `bedtools genomecov` |
+| `fragment_max_length` | `1000` | Maximum paired-end fragment length (bp) retained by `BEDTOOLS_FRAGMENTS_BEDGRAPH` |
 
 ### Samplesheet Format
 
@@ -280,7 +295,11 @@ results/<experiment>/
 ├── 06_bam_stats/
 │   ├── <sample>.flagstat                       # samtools flagstat output
 │   ├── <sample>.idxstats                       # samtools idxstats output
-│   └── <sample>.stats                          # samtools stats output
+│   ├── <sample>.stats                          # samtools stats output
+│   └── picard_insert_size/
+│       ├── <sample>_insert_size_metrics.txt    # Picard CollectInsertSizeMetrics table
+│       ├── <sample>_insert_size_histogram.pdf  # Picard insert size histogram PDF
+│       └── <sample>_insert_size.log            # Picard CollectInsertSizeMetrics log
 ├── 07_homer/
 │   ├── tag_dir/
 │   │   └── <sample>/                           # HOMER tag directory
@@ -290,6 +309,9 @@ results/<experiment>/
 ├── 08_deeptools/
 │   └── bw/
 │       └── <sample>.bw                         # deepTools bamCoverage normalized BigWig track
+├── 09_bedtools_fragments/
+│   ├── <sample>.fragments.bed                  # Filtered, sorted paired-end fragment BED
+│   └── <sample>.fragments.bedgraph             # Raw 4-column fragment coverage bedGraph (SEACR-ready)
 └── pipeline_info/
     ├── execution_report_<timestamp>.html       # Nextflow execution resource & status report
     ├── execution_timeline_<timestamp>.html     # Nextflow process execution timeline
